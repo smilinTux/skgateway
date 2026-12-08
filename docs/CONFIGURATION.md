@@ -320,6 +320,20 @@ stateDiagram-v2
 
 ---
 
+### `model_cards`
+
+Per-instance model card fields, layered over the shared `config/model-cards.overrides.yaml`. Use it for models only this instance serves, such as a local model behind a gateway ID of its own, which the shared file does not know. Without a card a model's `size_class` is unknown, and an unknown size clears only the S floor of the generic buckets (`sk-s-*`), never M, L or XL.
+
+Fields merge per model ID and per field, and the instance wins. An ID the shared file does not list gets a card from the instance alone. Any card field is allowed; `size_class` must be one of `S`, `M`, `L`, `XL`. Reloads with SIGHUP like the rest of the file.
+
+```yaml
+model_cards:
+  my-local-35b:
+    size_class: L          # parameter-size prior used by the bucket capability floor
+    context_length: 262144
+    tier: local
+```
+
 ### `tools`
 
 Controls the tool reduction and semantic routing engine.

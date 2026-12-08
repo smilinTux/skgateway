@@ -336,14 +336,57 @@ function saveLifecycleStore(store, path) {
  * @param {string} [path]
  * @returns {Record<string, object>} model id -> override fields (e.g. `{context_length, notes}`)
  */
-export function loadCardOverrides(path = CARD_OVERRIDES_PATH) {
+export function loadCardOverrides(path = CARD_OVERRIDES_PATH, { instanceCards } = {}) {
+  let file = {};
   try {
     const parsed = yamlLoad(readFileSync(path, 'utf8'));
     const overrides = parsed && typeof parsed === 'object' ? parsed.overrides : null;
-    return overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {};
+    if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) file = overrides;
+  } catch {
+    file = {};
+  }
+  // Instance cards apply only on top of the committed file: a test or tool that
+  // reads some other overlay path gets exactly that file.
+  const instance = instanceCards !== undefined
+    ? instanceCards
+    : (path === CARD_OVERRIDES_PATH ? instanceModelCards() : {});
+  return mergeCardOverrides(file, instance);
+}
+
+/**
+ * The running instance's `model_cards:` block (config skgateway.yaml), or `{}`.
+ * Fail-soft like every loader here: no loaded config (unit tests) or a
+ * malformed block yields `{}`. config.mjs validate() rejects a malformed block
+ * at load, so this is belt and braces.
+ *
+ * @returns {Record<string, object>}
+ */
+export function instanceModelCards() {
+  try {
+    const mc = getConfig()?.model_cards;
+    return mc && typeof mc === 'object' && !Array.isArray(mc) ? mc : {};
   } catch {
     return {};
   }
+}
+
+/**
+ * Layer instance card fields over the committed overlay, per model id and per
+ * field: the instance knows its own hardware (a local model's real context
+ * window, its size class) better than the shared file, and an id the file does
+ * not know gets a card from the instance alone. Pure.
+ *
+ * @param {Record<string, object>} base committed overlay
+ * @param {Record<string, object>} instance config model_cards
+ * @returns {Record<string, object>}
+ */
+export function mergeCardOverrides(base = {}, instance = {}) {
+  const out = { ...(base || {}) };
+  for (const [id, fields] of Object.entries(instance || {})) {
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) continue;
+    out[id] = { ...(out[id] || {}), ...fields };
+  }
+  return out;
 }
 
 /**

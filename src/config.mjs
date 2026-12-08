@@ -1098,6 +1098,23 @@ function validate(cfg, removedBackendIds = new Set()) {
     errs.push('routing.generic_bucket_excluded_models must be an array of exact model IDs');
   }
 
+  // model_cards: per-instance card fields layered over config/model-cards.overrides.yaml
+  // (discovery.mjs loadCardOverrides). Lets an instance curate its own local models
+  // (size_class, context_length, ...) without naming them in the public card file.
+  if (cfg.model_cards !== undefined) {
+    const mc = cfg.model_cards;
+    if (!mc || typeof mc !== 'object' || Array.isArray(mc) ||
+        Object.entries(mc).some(([id, card]) => !id || !card || typeof card !== 'object' || Array.isArray(card))) {
+      errs.push('model_cards must map model ids to card objects');
+    } else {
+      for (const [id, card] of Object.entries(mc)) {
+        if ('size_class' in card && !['S', 'M', 'L', 'XL'].includes(card.size_class)) {
+          errs.push(`model_cards.${id}.size_class must be one of S, M, L, XL`);
+        }
+      }
+    }
+  }
+
   // server
   if (!Number.isInteger(cfg.server.port) || cfg.server.port < 1 || cfg.server.port > 65535)
     errs.push(`server.port must be 1–65535 (got ${cfg.server.port})`);
