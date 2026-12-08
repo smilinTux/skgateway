@@ -1,0 +1,1 @@
+- Per-backend `model_aliases` accepts `"@served"`: the upstream id is read from the upstream's own `GET /v1/models` (first listed id, cached 60 s, re-read and retried once after a 404), so a gateway id stays stable while the upstream switches models. A down upstream fails like any other dead backend.

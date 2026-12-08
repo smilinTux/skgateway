@@ -897,6 +897,8 @@ export function assertProviderRoutes(
       if (!ma || typeof ma !== 'object' || Array.isArray(ma) ||
           Object.entries(ma).some(([k, v]) => !k || typeof v !== 'string' || !v)) {
         errs.push(`backends.${name}.model_aliases must map gateway model ids to non-empty upstream model ids`);
+      } else if (Object.values(ma).some((v) => v.startsWith('@') && v !== '@served')) {
+        errs.push(`backends.${name}.model_aliases: "@served" is the only "@" value (it reads the id from the upstream's /v1/models)`);
       }
     }
     if ('require_observed_health' in backend && typeof backend.require_observed_health !== 'boolean') {
