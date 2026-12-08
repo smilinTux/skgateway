@@ -633,6 +633,70 @@ function rewriteBodyModel(body, newModel) {
 }
 
 /**
+ * `backends.<id>.model_aliases` value meaning "whatever this upstream serves
+ * right now". The upstream id is read from the upstream's own GET /v1/models
+ * (the first listed id), cached for SERVED_MODEL_TTL_MS, and re-read after a
+ * 404 from that upstream. For engines like vLLM that serve one model under one
+ * name and may be switched to another model at any time.
+ */
+export const SERVED_MODEL = "@served";
+export const SERVED_MODEL_TTL_MS = 60_000;
+const SERVED_MODEL_LOOKUP_TIMEOUT_MS = 5_000;
+
+/**
+ * One GET /v1/models against the backend. Resolves `{ id }` on success, or
+ * `{ failure }`: a 5xx-shaped gateway result the attempt returns instead of
+ * sending, so a down upstream fails exactly like any other dead backend.
+ */
+async function lookupServedModel(backend, authHeaders) {
+  const timeoutMs = Math.min(backend.timeout_ms || SERVED_MODEL_LOOKUP_TIMEOUT_MS, SERVED_MODEL_LOOKUP_TIMEOUT_MS);
+  const res = await sendUpstream("/v1/models", "GET", { ...authHeaders, accept: "application/json" },
+    Buffer.alloc(0), new URL(backend.url), timeoutMs);
+  if (res.status >= 200 && res.status < 300) {
+    try {
+      const data = JSON.parse(res.body.toString("utf-8"))?.data;
+      const id = Array.isArray(data) ? data.find((m) => typeof m?.id === "string" && m.id)?.id : null;
+      if (id) return { id };
+    } catch { /* fall through to failure */ }
+  }
+  if (res.transportError || res.cancelled) return { failure: res };
+  return {
+    failure: {
+      status: 502,
+      headers: { "content-type": "application/json" },
+      body: Buffer.from(JSON.stringify({ error: {
+        message: `backend ${backend.id}: GET /v1/models (HTTP ${res.status}) listed no model to serve as ${SERVED_MODEL}`,
+        code: "served_model_unknown",
+      } })),
+      transportError: "served_model_unknown",
+    },
+  };
+}
+
+/**
+ * The upstream id for a "@served" alias: the cached id while fresh, else a
+ * new lookup (one at a time per backend). `force` skips the cache (used after
+ * a 404). A failed lookup keeps serving the last known id when there is one.
+ *
+ * @returns {Promise<{id?: string, failure?: object}>}
+ */
+async function resolveServedModel(backend, authHeaders, { force = false } = {}) {
+  const cached = backend._servedModel;
+  if (!force && cached && Date.now() - cached.at < SERVED_MODEL_TTL_MS) return { id: cached.id };
+  if (!backend._servedLookup) {
+    backend._servedLookup = lookupServedModel(backend, authHeaders)
+      .finally(() => { backend._servedLookup = null; });
+  }
+  const r = await backend._servedLookup;
+  if (r.id) {
+    if (cached?.id !== r.id) console.warn(`[router] backend=${backend.id} serves ${r.id} (${SERVED_MODEL})`);
+    backend._servedModel = { id: r.id, at: Date.now() };
+    return r;
+  }
+  return cached ? { id: cached.id } : r;
+}
+
+/**
  * Raise a sub-floor `max_tokens` in the request body for a reasoning model, so
  * <think> tokens do not starve the visible answer to empty content. Parses and
  * reserializes JSON; non-JSON, absent, or higher caps are left untouched. The
@@ -1021,6 +1085,15 @@ export class Backend {
       ? Object.fromEntries(Object.entries(config.model_aliases)
           .filter(([k, v]) => typeof k === "string" && k && typeof v === "string" && v))
       : {};
+    /**
+     * Cache for a `model_aliases` value of "@served": the id this upstream's
+     * GET /v1/models listed last, and when. `_servedLookup` is the in-flight
+     * lookup, shared so concurrent requests make one call.
+     * @type {?{id: string, at: number}}
+     */
+    this._servedModel = null;
+    /** @type {?Promise<{id?: string, failure?: object}>} */
+    this._servedLookup = null;
 
     this._totalRequests = 0;
     this._totalErrors = 0;
@@ -4243,9 +4316,21 @@ export async function routeAndSend(router, request, upstreamPath, method, client
       Number.isFinite(backend?.min_output_tokens) ? backend.min_output_tokens : 0,
     );
     // Per-backend upstream name (backends.<id>.model_aliases): this door
-    // serves the gateway id under a different upstream id.
+    // serves the gateway id under a different upstream id. "@served" reads
+    // that id from the upstream itself; a failed lookup with nothing cached
+    // becomes this attempt's (dead-backend) result without sending.
     const upstreamModel = backend?.model_aliases?.[candidateModel];
-    if (upstreamModel && upstreamModel !== candidateModel) {
+    let servedModel = null;
+    let servedFailure = null;
+    if (upstreamModel === SERVED_MODEL) {
+      const served = await resolveServedModel(backend, authHeaders);
+      if (served.id) {
+        servedModel = served.id;
+        attemptBody = rewriteBodyModel(attemptBody, servedModel);
+      } else {
+        servedFailure = served.failure;
+      }
+    } else if (upstreamModel && upstreamModel !== candidateModel) {
       attemptBody = rewriteBodyModel(attemptBody, upstreamModel);
     }
     let attemptTimeoutMs = isBucketChain
@@ -4691,7 +4776,9 @@ export async function routeAndSend(router, request, upstreamPath, method, client
     // configured for this backend): the disabled path stays byte-identical.
     enterMeter(meterUrl);
     try {
-      if (isAnthropicBackend(backend)) {
+      if (servedFailure) {
+        res = servedFailure;
+      } else if (isAnthropicBackend(backend)) {
         // Translate OpenAI chat-completions → Anthropic Messages API.
         const tr = toAnthropicRequest(attemptBody, {
           authorization: forwardHeaders.authorization,
@@ -4759,6 +4846,16 @@ export async function routeAndSend(router, request, upstreamPath, method, client
         }
       } else {
         res = await sendUpstream(upstreamPath, method, forwardHeaders, attemptBody, targetUrl, attemptTimeoutMs, abortSignal);
+        // "@served": a 404 here most likely means the upstream switched
+        // models since the id was cached. Re-read it and, if it changed,
+        // retry once on this same door with the fresh id.
+        if (servedModel && res?.status === 404) {
+          const fresh = await resolveServedModel(backend, authHeaders, { force: true });
+          if (fresh.id && fresh.id !== servedModel) {
+            attemptBody = rewriteBodyModel(attemptBody, fresh.id);
+            res = await sendUpstream(upstreamPath, method, forwardHeaders, attemptBody, targetUrl, attemptTimeoutMs, abortSignal);
+          }
+        }
       }
       attemptConcurrency = meterUrl ? inFlightOnMeter(meterUrl) : 1;
     } catch (err) {

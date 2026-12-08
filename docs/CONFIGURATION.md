@@ -242,7 +242,43 @@ backends:
 | `cooldown_ms` | integer | `60000` | Duration (ms) a backend stays in "down" state before being re-probed. |
 | `health_path` | string | `"/health"` | URL path used for liveness probe requests during backend recovery. |
 | `failover_model` | string | — | Model to use on the same backend when the requested model is unavailable. |
-| `model_aliases` | object | `{}` | Map of gateway model IDs (listed in this backend's `models`) to the ID this upstream actually serves. Rewritten in the request body only for attempts on this backend, so a name-strict engine such as vLLM can sit behind a gateway ID of its own. The top-level `model_aliases` is different: it renames the request before routing. |
+| `model_aliases` | object | `{}` | Map of gateway model IDs (listed in this backend's `models`) to the ID this upstream actually serves. Rewritten in the request body only for attempts on this backend, so a name-strict engine such as vLLM can sit behind a gateway ID of its own. The top-level `model_aliases` is different: it renames the request before routing. A value of `"@served"` discovers the upstream ID instead of hard-coding it (see below). |
+
+**Discovered upstream IDs (`model_aliases: "@served"`):**
+
+Some upstreams switch the model they serve without notice, and name-strict
+engines such as vLLM reject every ID except the one they serve. To keep a stable
+gateway ID in front of such an upstream, map it to `"@served"`:
+
+```yaml
+backends:
+  inference-1:
+    url: "http://<host>:8000/v1"
+    auth_type: none
+    no_failover: true
+    models: ["inference-1"]
+    model_aliases:
+      inference-1: "@served"
+```
+
+Clients only ever see `inference-1`. For each attempt on this backend the
+gateway sends the ID the upstream's own `GET /v1/models` lists:
+
+- If the list has several IDs, the first one is used (vLLM lists the base
+  model first, before any LoRA adapters).
+- The ID is cached per backend for 60 seconds, then read again. Concurrent
+  requests share one lookup.
+- A `404` from the upstream (vLLM's "model does not exist" after a switch)
+  forces a fresh lookup. If it names a different ID, the request is retried
+  once on the same backend with that ID. It is never retried more than once.
+- If the lookup fails and an ID is cached, the cached ID is used. If nothing is
+  cached (for example the upstream is down), the attempt fails with a `502`
+  without sending the request, exactly like any other dead backend, and
+  `no_failover` and normal failover apply unchanged.
+
+The lookup uses the backend's own `auth_type` credentials. `"@served"` is the
+only value starting with `@` that `model_aliases` accepts; any other is a
+config error.
 
 **Model capacity recovery probes:**
 
