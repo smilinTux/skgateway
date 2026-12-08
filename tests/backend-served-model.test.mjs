@@ -18,14 +18,14 @@ process.env.SKMODELS_REGISTRY = join(REG_DIR, "registry.yaml");
 process.env.SKGATEWAY_MODEL_CATALOG_STORE_PATH = join(REG_DIR, "model_catalog_store.json");
 writeFileSync(process.env.SKMODELS_REGISTRY, "backends: {}\nroles: {}\n", "utf8");
 
-const { createRouter, routeAndSend, SERVED_MODEL_TTL_MS } = await import("../src/proxy/router.mjs");
+const { createRouter, routeAndSend, SERVED_MODEL_TTL_MS, SERVED_MODEL_RETRY_MS } = await import("../src/proxy/router.mjs");
 const { assertProviderRoutes } = await import("../src/config.mjs");
 
 // A vLLM-like upstream: GET /v1/models lists `state.served`, and a completion
 // for any other id is a 404 "model does not exist". `state.listed` overrides
 // what /v1/models reports (to model a listing that lags or rotates).
 function swappableUpstream(served) {
-  const state = { served, listed: null, seen: [], modelsHits: 0, port: 0 };
+  const state = { served, listed: null, modelsStatus: 200, seen: [], modelsHits: 0, port: 0 };
   let server;
   const handler = (req, res) => {
     let buf = "";
@@ -33,6 +33,10 @@ function swappableUpstream(served) {
     req.on("end", () => {
       if (req.method === "GET" && req.url.startsWith("/v1/models")) {
         state.modelsHits++;
+        if (state.modelsStatus !== 200) {
+          res.writeHead(state.modelsStatus, { "content-type": "application/json" });
+          return res.end("{}");
+        }
         const listed = typeof state.listed === "function" ? state.listed() : (state.listed ?? [state.served]);
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ object: "list", data: listed.map((id) => ({ id, object: "model" })) }));
@@ -82,7 +86,7 @@ describe("model_aliases @served (discovered upstream id)", () => {
   });
   after(async () => { await up.stop(); await plain.stop(); });
   beforeEach(() => {
-    up.served = "model-a"; up.listed = null; up.seen.length = 0; up.modelsHits = 0;
+    up.served = "model-a"; up.listed = null; up.modelsStatus = 200; up.seen.length = 0; up.modelsHits = 0;
     router.getBackend("gw-one")._servedModel = null;
   });
 
@@ -115,6 +119,22 @@ describe("model_aliases @served (discovered upstream id)", () => {
     assert.equal(res.status, 200);
     assert.equal(up.modelsHits, 2);
     assert.deepEqual(up.seen, ["model-a", "model-b"]);
+  });
+
+  test("a failed lookup keeps the cached id and backs off before the next one", async () => {
+    await send(router, "gw-one");
+    up.modelsStatus = 500;
+    router.getBackend("gw-one")._servedModel.at -= SERVED_MODEL_TTL_MS + 1;
+    const a = await send(router, "gw-one");
+    const b = await send(router, "gw-one");
+    assert.deepEqual([a.status, b.status], [200, 200]);
+    assert.deepEqual(up.seen, ["model-a", "model-a", "model-a"]);
+    assert.equal(up.modelsHits, 2, "one failed lookup, then the backoff holds");
+    // once the backoff has passed it looks up again
+    router.getBackend("gw-one")._servedModel.at -= SERVED_MODEL_RETRY_MS + 1;
+    up.modelsStatus = 200;
+    await send(router, "gw-one");
+    assert.equal(up.modelsHits, 3);
   });
 
   test("a model swap is a 404, then one retry with the fresh id", async () => {
@@ -172,7 +192,7 @@ describe("model_aliases @served (discovered upstream id)", () => {
     plain.served = "model-a";
   });
 
-  test("upstream down: fails like a dead backend, no failover, and recovers", async () => {
+  test("upstream down with nothing cached: 502 without sending, then recovers", async () => {
     await up.stop();
     try {
       const res = await send(router, "gw-one");

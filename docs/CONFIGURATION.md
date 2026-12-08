@@ -261,7 +261,10 @@ backends:
       inference-1: "@served"
 ```
 
-Clients only ever see `inference-1`. For each attempt on this backend the
+Clients ask for `inference-1`, and the gateway's own `/v1/models` lists only
+`inference-1`. Responses still report what actually served the request: the
+`model` field of the response body and the `x-sk-model-served` header carry the
+upstream ID, as they do for a plain alias. For each attempt on this backend the
 gateway sends the ID the upstream's own `GET /v1/models` lists:
 
 - If the list has several IDs, the first one is used (vLLM lists the base
@@ -271,7 +274,8 @@ gateway sends the ID the upstream's own `GET /v1/models` lists:
 - A `404` from the upstream (vLLM's "model does not exist" after a switch)
   forces a fresh lookup. If it names a different ID, the request is retried
   once on the same backend with that ID. It is never retried more than once.
-- If the lookup fails and an ID is cached, the cached ID is used. If nothing is
+- If the lookup fails and an ID is cached, the cached ID is used and the next
+  lookup waits 10 seconds, so a hanging list does not slow every request. If nothing is
   cached (for example the upstream is down), the attempt fails with a `502`
   without sending the request, exactly like any other dead backend, and
   `no_failover` and normal failover apply unchanged.

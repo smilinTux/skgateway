@@ -641,6 +641,8 @@ function rewriteBodyModel(body, newModel) {
  */
 export const SERVED_MODEL = "@served";
 export const SERVED_MODEL_TTL_MS = 60_000;
+/** After a failed lookup, the cached id is kept and the next lookup waits this long. */
+export const SERVED_MODEL_RETRY_MS = 10_000;
 const SERVED_MODEL_LOOKUP_TIMEOUT_MS = 5_000;
 
 /**
@@ -676,7 +678,8 @@ async function lookupServedModel(backend, authHeaders) {
 /**
  * The upstream id for a "@served" alias: the cached id while fresh, else a
  * new lookup (one at a time per backend). `force` skips the cache (used after
- * a 404). A failed lookup keeps serving the last known id when there is one.
+ * a 404). A failed lookup keeps serving the last known id when there is one,
+ * and the next lookup waits SERVED_MODEL_RETRY_MS.
  *
  * @returns {Promise<{id?: string, failure?: object}>}
  */
@@ -693,7 +696,11 @@ async function resolveServedModel(backend, authHeaders, { force = false } = {}) 
     backend._servedModel = { id: r.id, at: Date.now() };
     return r;
   }
-  return cached ? { id: cached.id } : r;
+  if (!cached) return r;
+  // Keep serving the last known id, and back off: without this every request
+  // after the TTL would wait out a hanging or failing lookup again.
+  backend._servedModel = { id: cached.id, at: Date.now() - SERVED_MODEL_TTL_MS + SERVED_MODEL_RETRY_MS };
+  return { id: cached.id };
 }
 
 /**
