@@ -1,0 +1,1 @@
+- Add a per-instance `model_cards:` config block, layered over `config/model-cards.overrides.yaml`, so an instance can give its own local models a card (for example `size_class`) without naming them in the shared file. A local model with no card has an unknown size and fails every bucket floor above S.
