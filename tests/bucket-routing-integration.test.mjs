@@ -83,7 +83,7 @@ function writeConfig({ buckets_enabled = false, sensitivity_enforced = false, ma
   // ids count as configured on this instance (see focusedProviderConfigured).
   const backends = providers.length
     ? 'backends:\n' + providers.map((id) =>
-      `  ${id}:\n    url: http://127.0.0.1:1/v1\n    auth_type: none\n    models: [${id}-placeholder]\n`).join('')
+      `  ${id}:\n    url: http://127.0.0.1:1/v1\n    auth_type: none\n    priority: 9\n    provider: ${id}\n    models: [${id === 'codex' ? 'gpt-5.5' : `${id}-placeholder`}]\n`).join('')
     : '';
   writeFileSync(
     p,
@@ -527,9 +527,13 @@ ${extraRoles}defaults:
     assert.equal(pool.state.count, before, 'no upstream call');
 
     // Negative control: the same id with the provider configured is NOT a 404.
+    // The owner-down router stands in for "zai exists but is unavailable".
     await applyConfig({ buckets_enabled: true, providers: ['zai'] });
+    const ownerDown = {
+      route: async (request) => { throw new ModelOwnerDownError(request.model, ['zai']); },
+    };
     const r = await routeAndSend(
-      anyRouter, { model: 'sk-zai-l', agentId: 't' },
+      ownerDown, { model: 'sk-zai-l', agentId: 't' },
       '/chat/completions', 'POST', HEADERS, bodyFor('sk-zai-l'), false,
     );
     assert.notEqual(r.status, 404);
