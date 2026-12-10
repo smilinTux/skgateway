@@ -3188,6 +3188,18 @@ async function resolveBucketCandidates(router, addr, request, body, emitSiem = a
   let cfgNow;
   try { cfgNow = getConfig(); } catch { cfgNow = null; }
   if (cfgNow && !focusedProviderConfigured(cfgNow, addr, catalog)) {
+    // Same audit line as the eligibility gate below, so a refused focused id
+    // is never a request with no bucket decision on record.
+    await emitSiem(EventType.REQUEST, {
+      decision: "bucket_resolve",
+      phase: "eligibility",
+      outcome: "provider_not_configured",
+      bucket: addr.bucket,
+      provider: addr.provider,
+      model_class: addr.model_class,
+      sensitivity: addr.sensitivity,
+      eligible: 0,
+    }, {});
     return {
       failClosed: {
         status: 404,

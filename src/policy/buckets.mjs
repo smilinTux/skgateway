@@ -233,14 +233,16 @@ export function parseBucketId(id) {
 }
 
 /**
- * Does this gateway instance have a backend for a focused bucket's provider?
+ * Can this gateway instance ever serve a focused bucket's provider?
  *
- * A focused `sk-<provider>-<bucket>` id can only ever be served by that
- * provider's backends (glm is folded into zai by parseBucketId; kimi also
- * covers `kimi-*` backends such as `kimi-for-coding`). An instance that does not configure the provider, or sets
- * it `enabled: false` (which removes it), can never answer the id, so the
- * catalog omits it and a request gets a plain 404 instead of a capability
- * floor 503. Generic buckets (no provider) always count as configured.
+ * A focused `sk-<provider>-<bucket>` id can only be served by that provider
+ * (glm is folded into zai by parseBucketId; kimi also covers `kimi-*` such as
+ * `kimi-for-coding`). The provider counts as present when an enabled backend
+ * belongs to it (by id, `discovery` or `provider`), or when a catalog row is
+ * already attributed to it and is not owned by a disabled backend. Otherwise
+ * the id can never be answered here: the catalog omits it and a request gets a
+ * plain 404 instead of a capability-floor 503. Generic buckets (no provider)
+ * always count as present.
  *
  * @param {object} cfg gateway config
  * @param {{provider?: string}} addr parsed bucket address

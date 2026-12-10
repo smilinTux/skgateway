@@ -515,10 +515,11 @@ ${extraRoles}defaults:
     };
     await applyConfig({ buckets_enabled: true, providers: ['nvidia'] });
     const before = pool.state.count;
+    const audit = auditSink('provider-not-configured');
     for (const model of ['sk-zai-l', 'sk-glm-m', 'sk-kimi-s', 'sk-codex-m', 'sk-deepseek-l']) {
       const r = await routeAndSend(
         anyRouter, { model, agentId: 't' },
-        '/chat/completions', 'POST', HEADERS, bodyFor(model), false,
+        '/chat/completions', 'POST', HEADERS, bodyFor(model), false, audit.write,
       );
       assert.equal(r.status, 404, model);
       const err = JSON.parse(Buffer.from(r.body).toString('utf8')).error;
@@ -527,6 +528,16 @@ ${extraRoles}defaults:
     }
     assert.equal(routed, 0, 'no candidate resolution for an unconfigured provider');
     assert.equal(pool.state.count, before, 'no upstream call');
+    // Every refusal leaves exactly one typed bucket decision on the audit trail.
+    const decisions = audit.read().filter((e) => e.details.decision === 'bucket_resolve');
+    assert.equal(decisions.length, 5, 'one bucket_resolve line per refused request');
+    for (const event of decisions) {
+      assert.equal(event.event_type, EventType.REQUEST);
+      assert.equal(event.details.phase, 'eligibility');
+      assert.equal(event.details.outcome, 'provider_not_configured');
+    }
+    assert.deepEqual(decisions.map((e) => e.details.provider), ['zai', 'zai', 'kimi', 'codex', 'deepseek'],
+      'glm is reported as its owning provider, zai');
 
     // Negative control: the same id with the provider configured is NOT a 404.
     // The owner-down router stands in for "zai exists but is unavailable".
