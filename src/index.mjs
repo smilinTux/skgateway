@@ -68,6 +68,7 @@ import {
   resolveBucket,
   isGenericBucket,
   genericBucketFence,
+  focusedProviderConfigured,
 } from "./policy/buckets.mjs";
 import { genericPolicyRevision } from "./policy/generic-participation.mjs";
 import { loadRegistry, REGISTRY_PATH as _REGISTRY_PATH } from "./proxy/registry.mjs";
@@ -592,13 +593,21 @@ export function applyFocusedAliasMetadata(data, cfg, { sensitivityPolicy, lifecy
   const buckets = new Map(allBuckets().filter((bucket) => bucket.provider)
     .map((bucket) => [bucket.bucket, bucket]));
   const policy = sensitivityPolicy ?? policyFromRegistry(loadRegistry());
-  return data.map((entry) => {
+  const out = [];
+  for (const entry of data) {
     const bucket = entry.kind === 'bucket' ? buckets.get(entry.id) : null;
+    // No backend for the provider on this instance: the id can never be
+    // served here, so it is not listed at all (it used to be listed as an
+    // unavailable stub, and every client that read /v1/models tried it).
+    if (bucket && !focusedProviderConfigured(cfg, bucket)) continue;
+    out.push(projectFocusedAlias(entry, bucket));
+  }
+  return out;
+
+  function projectFocusedAlias(entry, bucket) {
     if (!bucket) return entry;
     const unavailable = { ...entry, provider: 'skgateway', owned_by: 'skgateway',
       advertised: false, stale: true };
-    const backend = cfg?.backends?.[bucket.provider];
-    if (!backend || backend.enabled === false) return unavailable;
     const { members } = resolveBucket({ bucket, catalog, sensitivityPolicy: policy });
     if (!members.length) return unavailable;
     const rows = members.map((member) => concrete.filter((row) =>
@@ -617,7 +626,7 @@ export function applyFocusedAliasMetadata(data, cfg, { sensitivityPolicy, lifecy
         supported_parameters: ['tools', 'tool_choice', 'reasoning'],
         ...(selected.every((row) => row.card?.tier === selected[0].card?.tier)
           ? { tier: selected[0].card.tier } : {}) } };
-  });
+  }
 }
 
 /**

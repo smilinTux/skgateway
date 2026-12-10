@@ -77,11 +77,17 @@ let _cfgSeq = 0;
  * Deliberately minimal: config.mjs fills the rest from its DEFAULTS, so these
  * tests move exactly one variable at a time.
  */
-function writeConfig({ buckets_enabled = false, sensitivity_enforced = false, match_enabled = false } = {}) {
+function writeConfig({ buckets_enabled = false, sensitivity_enforced = false, match_enabled = false, providers = [] } = {}) {
   const p = join(FIX_DIR, `gw-${_cfgSeq++}.yaml`);
+  // `providers`: backend ids to declare, so focused sk-<provider>-<bucket>
+  // ids count as configured on this instance (see focusedProviderConfigured).
+  const backends = providers.length
+    ? 'backends:\n' + providers.map((id) =>
+      `  ${id}:\n    url: http://127.0.0.1:1/v1\n    auth_type: none\n    models: [${id}-placeholder]\n`).join('')
+    : '';
   writeFileSync(
     p,
-    `routing:\n  buckets_enabled: ${buckets_enabled}\n  sensitivity_enforced: ${sensitivity_enforced}\n  match_enabled: ${match_enabled}\n`,
+    `routing:\n  buckets_enabled: ${buckets_enabled}\n  sensitivity_enforced: ${sensitivity_enforced}\n  match_enabled: ${match_enabled}\n` + backends,
     'utf8',
   );
   return p;
@@ -493,6 +499,42 @@ ${extraRoles}defaults:
     assert.ok(lines[0].request_id);
   });
 
+  test('a focused bucket whose provider this instance lacks is a 404, and nothing is routed', async () => {
+    writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: [
+      { id: 'glm-4.7', provider: 'zai', card: { tier: 'paid-cloud', size_class: 'L' } },
+    ] }), 'utf8');
+    _resetCacheForTests();
+    let routed = 0;
+    const anyRouter = {
+      route: async (request) => {
+        routed++;
+        return { backendId: 'foreign', backendUrl: pool.base, authHeaders: {}, model: request.model };
+      },
+    };
+    await applyConfig({ buckets_enabled: true, providers: ['nvidia'] });
+    const before = pool.state.count;
+    for (const model of ['sk-zai-l', 'sk-glm-m', 'sk-kimi-s', 'sk-codex-m', 'sk-deepseek-l']) {
+      const r = await routeAndSend(
+        anyRouter, { model, agentId: 't' },
+        '/chat/completions', 'POST', HEADERS, bodyFor(model), false,
+      );
+      assert.equal(r.status, 404, model);
+      const err = JSON.parse(Buffer.from(r.body).toString('utf8')).error;
+      assert.equal(err.code, 'model_not_found', model);
+      assert.match(err.message, /has none configured/, model);
+    }
+    assert.equal(routed, 0, 'no candidate resolution for an unconfigured provider');
+    assert.equal(pool.state.count, before, 'no upstream call');
+
+    // Negative control: the same id with the provider configured is NOT a 404.
+    await applyConfig({ buckets_enabled: true, providers: ['zai'] });
+    const r = await routeAndSend(
+      anyRouter, { model: 'sk-zai-l', agentId: 't' },
+      '/chat/completions', 'POST', HEADERS, bodyFor('sk-zai-l'), false,
+    );
+    assert.notEqual(r.status, 404);
+  });
+
   test('a provider-focused bucket never escapes through owner-down expansion', async () => {
     writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: [
       { id: 'glm-4.7', provider: 'zai', card: { tier: 'paid-cloud', size_class: 'L' } },
@@ -508,7 +550,7 @@ ${extraRoles}defaults:
         throw new ModelOwnerDownError(request.model, ['zai']);
       },
     };
-    await applyConfig({ buckets_enabled: true });
+    await applyConfig({ buckets_enabled: true, providers: ['zai'] });
 
     const r = await routeAndSend(
       focusedRouter,
@@ -607,7 +649,7 @@ ${extraRoles}defaults:
         return { ...candidate, model: request.model };
       },
     };
-    await applyConfig({ buckets_enabled: true });
+    await applyConfig({ buckets_enabled: true, providers: ['zai', 'kimi-for-coding', 'codex'] });
 
     for (const provider of Object.keys(providers)) {
       for (const cls of ['s', 'm', 'l']) {

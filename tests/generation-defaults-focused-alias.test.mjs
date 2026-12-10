@@ -118,15 +118,35 @@ describe("item 5: applyGenerationDefaults + applyFocusedAliasMetadata", () => {
       assert.equal(out[0], concrete);
     });
 
-    test("failure case: a disabled backend projects an unavailable skgateway-owned stub", () => {
+    test("a disabled backend (enabled: false removes it) drops the alias from the catalog", () => {
       const aliasEntry = { id: "sk-zai-l", kind: "bucket", provider: "skgateway", card: {} };
       const data = [aliasEntry, qualifiedMember];
       const cfg = { backends: { zai: { enabled: false } } };
       const out = mod.applyFocusedAliasMetadata(data, cfg, { membership: data });
-      const projected = out.find((e) => e.id === "sk-zai-l");
-      assert.equal(projected.provider, "skgateway");
-      assert.equal(projected.advertised, false);
-      assert.equal(projected.stale, true);
+      assert.equal(out.find((e) => e.id === "sk-zai-l"), undefined);
+      assert.ok(out.includes(qualifiedMember), "concrete models are untouched");
+    });
+
+    test("an instance with no backend for the provider does not list its aliases (glm folds into zai)", () => {
+      const ids = ["sk-zai-s", "sk-glm-m", "sk-kimi-l", "sk-codex-s", "sk-deepseek-m"];
+      const data = ids.map((id) => ({ id, kind: "bucket", provider: "skgateway", card: {} }));
+      const out = mod.applyFocusedAliasMetadata(data, { backends: { nvidia: {} } }, { membership: data });
+      assert.deepEqual(out.map((e) => e.id), []);
+    });
+
+    test("only the configured provider's aliases survive; generic buckets are never dropped", () => {
+      const data = [
+        { id: "sk-zai-l", kind: "bucket", provider: "skgateway", card: {} },
+        { id: "sk-glm-l", kind: "bucket", provider: "skgateway", card: {} },
+        { id: "sk-deepseek-l", kind: "bucket", provider: "skgateway", card: {} },
+        { id: "sk-l", kind: "bucket", provider: "skgateway", card: {} },
+        qualifiedMember,
+      ];
+      const out = mod.applyFocusedAliasMetadata(data, { backends: { zai: {} } }, { membership: data });
+      const ids = out.map((e) => e.id);
+      assert.ok(ids.includes("sk-zai-l") && ids.includes("sk-glm-l"), ids.join(","));
+      assert.ok(!ids.includes("sk-deepseek-l"), ids.join(","));
+      assert.ok(ids.includes("sk-l"), ids.join(","));
     });
 
     test("failure case: a member missing tool_choice support fails qualification and still stubs out", () => {

@@ -232,6 +232,36 @@ export function parseBucketId(id) {
   };
 }
 
+/**
+ * Does this gateway instance have a backend for a focused bucket's provider?
+ *
+ * A focused `sk-<provider>-<bucket>` id can only ever be served by that
+ * provider's backends (glm is folded into zai by parseBucketId; kimi also
+ * covers `kimi-*` backends such as `kimi-for-coding`). An instance that does not configure the provider, or sets
+ * it `enabled: false` (which removes it), can never answer the id, so the
+ * catalog omits it and a request gets a plain 404 instead of a capability
+ * floor 503. Generic buckets (no provider) always count as configured.
+ *
+ * @param {object} cfg gateway config
+ * @param {{provider?: string}} addr parsed bucket address
+ * @returns {boolean}
+ */
+export function focusedProviderConfigured(cfg, addr) {
+  if (!addr?.provider) return true;
+  const entry = { provider: '' };
+  return Object.entries(cfg?.backends || {}).some(([id, backend]) => {
+    if (!backend || typeof backend !== 'object' || backend.enabled === false) return false;
+    // A backend names its provider by id (`zai`, `codex`), by `discovery`
+    // (`discovery: zai`) or by an explicit `provider`. Matched with the same
+    // rule bucket membership uses, so kimi covers `kimi-for-coding`.
+    return [id, backend.discovery, backend.provider].some((name) => {
+      if (typeof name !== 'string' || !name) return false;
+      entry.provider = name;
+      return providerOwns(entry, addr.provider);
+    });
+  });
+}
+
 /** True when this model id addresses a bucket rather than a model. */
 export function isBucketId(id) {
   return parseBucketId(id) !== null;
