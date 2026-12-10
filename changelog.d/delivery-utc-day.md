@@ -1,0 +1,1 @@
+- Delivery metrics count git merges by UTC day, like the rest of the module. Git read the day bounds in local time, so between local and UTC midnight the day's merges were missed (and `tests/metrics-delivery.test.mjs` failed on any non-UTC host).

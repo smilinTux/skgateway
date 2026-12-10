@@ -115,8 +115,11 @@ function getPullRequestsForDate(repoPath, date) {
   const merged = new Set();
   
   // Get merge commits for the date (format: YYYY-MM-DD)
-  const startOfDay = `${date}T00:00:00`;
-  const endOfDay = `${date}T23:59:59`;
+  // A delivery day is a UTC day everywhere else in this module. Without the
+  // explicit offset git reads these bounds in local time, so between local
+  // and UTC midnight today's merges fell outside "today".
+  const startOfDay = `${date} 00:00:00 +0000`;
+  const endOfDay = `${date} 23:59:59 +0000`;
   
   // Use git log to find merge commits with pull request references
   const mergeLog = gitExec(
