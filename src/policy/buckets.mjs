@@ -244,10 +244,17 @@ export function parseBucketId(id) {
  *
  * @param {object} cfg gateway config
  * @param {{provider?: string}} addr parsed bucket address
+ * @param {Array<{provider?: string}>} [catalog] rows that may already carry the provider
  * @returns {boolean}
  */
-export function focusedProviderConfigured(cfg, addr) {
+export function focusedProviderConfigured(cfg, addr, catalog = []) {
   if (!addr?.provider) return true;
+  // A catalog row already attributed to the provider counts too: discovery
+  // names rows after their backend, but hand-built and registry rows can carry
+  // the provider directly.
+  const disabled = (name) => cfg?.backends?.[name]?.enabled === false;
+  if (Array.isArray(catalog) && catalog.some((row) =>
+    providerOwns(row, addr.provider) && !disabled(row?.provider) && !disabled(row?.backend))) return true;
   const entry = { provider: '' };
   return Object.entries(cfg?.backends || {}).some(([id, backend]) => {
     if (!backend || typeof backend !== 'object' || backend.enabled === false) return false;

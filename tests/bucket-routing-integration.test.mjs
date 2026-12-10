@@ -500,8 +500,10 @@ ${extraRoles}defaults:
   });
 
   test('a focused bucket whose provider this instance lacks is a 404, and nothing is routed', async () => {
+    // noroc2027 shape: discovery names every row after its backend, and no
+    // backend (so no row) belongs to zai, kimi, codex or deepseek.
     writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: [
-      { id: 'glm-4.7', provider: 'zai', card: { tier: 'paid-cloud', size_class: 'L' } },
+      { id: 'nemotron-l', provider: 'nvidia', card: { tier: 'free-remote', size_class: 'L' } },
     ] }), 'utf8');
     _resetCacheForTests();
     let routed = 0;

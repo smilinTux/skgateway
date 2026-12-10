@@ -39,3 +39,13 @@ test("a backend may name its provider through discovery or provider", () => {
   assert.equal(focusedProviderConfigured({ backends: { "glm-coding": { discovery: "zai" } } }, addr("sk-zai-m")), true);
   assert.equal(focusedProviderConfigured({ backends: { gpt: { provider: "codex" } } }, addr("sk-codex-s")), true);
 });
+
+test("a catalog row attributed to the provider counts; noroc's backend-named rows do not", () => {
+  const rows = [{ provider: "zai" }, { provider: "deepseek" }];
+  assert.equal(focusedProviderConfigured({ backends: { zaiBackend: {} } }, addr("sk-glm-m"), rows), true);
+  assert.equal(focusedProviderConfigured({ backends: {} }, addr("sk-kimi-m"), rows), false);
+  const nor = [{ provider: "openrouter" }, { provider: "nvidia" }, { provider: "chiap08-qwen4" }];
+  for (const id of ["sk-zai-l", "sk-glm-s", "sk-kimi-m", "sk-codex-l", "sk-deepseek-m"]) {
+    assert.equal(focusedProviderConfigured({ backends: { nvidia: {}, openrouter: {} } }, addr(id), nor), false, id);
+  }
+});

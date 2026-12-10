@@ -599,7 +599,7 @@ export function applyFocusedAliasMetadata(data, cfg, { sensitivityPolicy, lifecy
     // No backend for the provider on this instance: the id can never be
     // served here, so it is not listed at all (it used to be listed as an
     // unavailable stub, and every client that read /v1/models tried it).
-    if (bucket && !focusedProviderConfigured(cfg, bucket)) continue;
+    if (bucket && !focusedProviderConfigured(cfg, bucket, catalog)) continue;
     out.push(projectFocusedAlias(entry, bucket));
   }
   return out;
