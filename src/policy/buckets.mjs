@@ -232,6 +232,45 @@ export function parseBucketId(id) {
   };
 }
 
+/**
+ * Can this gateway instance ever serve a focused bucket's provider?
+ *
+ * A focused `sk-<provider>-<bucket>` id can only be served by that provider
+ * (glm is folded into zai by parseBucketId; kimi also covers `kimi-*` such as
+ * `kimi-for-coding`). The provider counts as present when an enabled backend
+ * belongs to it (by id, `discovery` or `provider`), or when a catalog row is
+ * already attributed to it and is not owned by a disabled backend. Otherwise
+ * the id can never be answered here: the catalog omits it and a request gets a
+ * plain 404 instead of a capability-floor 503. Generic buckets (no provider)
+ * always count as present.
+ *
+ * @param {object} cfg gateway config
+ * @param {{provider?: string}} addr parsed bucket address
+ * @param {Array<{provider?: string}>} [catalog] rows that may already carry the provider
+ * @returns {boolean}
+ */
+export function focusedProviderConfigured(cfg, addr, catalog = []) {
+  if (!addr?.provider) return true;
+  // A catalog row already attributed to the provider counts too: discovery
+  // names rows after their backend, but hand-built and registry rows can carry
+  // the provider directly.
+  const disabled = (name) => cfg?.backends?.[name]?.enabled === false;
+  if (Array.isArray(catalog) && catalog.some((row) =>
+    providerOwns(row, addr.provider) && !disabled(row?.provider) && !disabled(row?.backend))) return true;
+  const entry = { provider: '' };
+  return Object.entries(cfg?.backends || {}).some(([id, backend]) => {
+    if (!backend || typeof backend !== 'object' || backend.enabled === false) return false;
+    // A backend names its provider by id (`zai`, `codex`), by `discovery`
+    // (`discovery: zai`) or by an explicit `provider`. Matched with the same
+    // rule bucket membership uses, so kimi covers `kimi-for-coding`.
+    return [id, backend.discovery, backend.provider].some((name) => {
+      if (typeof name !== 'string' || !name) return false;
+      entry.provider = name;
+      return providerOwns(entry, addr.provider);
+    });
+  });
+}
+
 /** True when this model id addresses a bucket rather than a model. */
 export function isBucketId(id) {
   return parseBucketId(id) !== null;

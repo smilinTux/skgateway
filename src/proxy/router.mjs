@@ -86,6 +86,7 @@ import {
   publicLSubscriptionOwns,
   isGenericBucket,
   genericBucketFence,
+  focusedProviderConfigured,
 } from "../policy/buckets.mjs";
 import { codexPurityProblems } from "../policy/codex-purity.mjs";
 
@@ -3179,6 +3180,41 @@ async function resolveBucketCandidates(router, addr, request, body, emitSiem = a
     catalog = buildMatchCatalog();
   } catch {
     catalog = [];
+  }
+  // A focused sk-<provider>-<bucket> on an instance with no backend for that
+  // provider can never be served: say so plainly (404, like any model this
+  // gateway does not serve) instead of a capability-floor 503 that reads like
+  // a transient outage.
+  let cfgNow;
+  try { cfgNow = getConfig(); } catch { cfgNow = null; }
+  if (cfgNow && !focusedProviderConfigured(cfgNow, addr, catalog)) {
+    // Same audit line as the eligibility gate below, so a refused focused id
+    // is never a request with no bucket decision on record.
+    await emitSiem(EventType.REQUEST, {
+      decision: "bucket_resolve",
+      phase: "eligibility",
+      outcome: "provider_not_configured",
+      bucket: addr.bucket,
+      provider: addr.provider,
+      model_class: addr.model_class,
+      sensitivity: addr.sensitivity,
+      eligible: 0,
+    }, {});
+    return {
+      failClosed: {
+        status: 404,
+        headers: { "content-type": "application/json" },
+        body: Buffer.from(JSON.stringify({
+          error: {
+            message: `Bucket ${addr.bucket} needs a ${addr.provider} backend, and this gateway has none configured.`,
+            type: "invalid_request_error",
+            code: "model_not_found",
+            bucket: addr.bucket,
+            provider: addr.provider,
+          },
+        }), "utf-8"),
+      },
+    };
   }
 
   let policy;

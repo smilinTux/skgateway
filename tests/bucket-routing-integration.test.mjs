@@ -77,11 +77,17 @@ let _cfgSeq = 0;
  * Deliberately minimal: config.mjs fills the rest from its DEFAULTS, so these
  * tests move exactly one variable at a time.
  */
-function writeConfig({ buckets_enabled = false, sensitivity_enforced = false, match_enabled = false } = {}) {
+function writeConfig({ buckets_enabled = false, sensitivity_enforced = false, match_enabled = false, providers = [] } = {}) {
   const p = join(FIX_DIR, `gw-${_cfgSeq++}.yaml`);
+  // `providers`: backend ids to declare, so focused sk-<provider>-<bucket>
+  // ids count as configured on this instance (see focusedProviderConfigured).
+  const backends = providers.length
+    ? 'backends:\n' + providers.map((id) =>
+      `  ${id}:\n    url: http://127.0.0.1:1/v1\n    auth_type: none\n    priority: 9\n    provider: ${id}\n    models: [${id === 'codex' ? 'gpt-5.5' : `${id}-placeholder`}]\n`).join('')
+    : '';
   writeFileSync(
     p,
-    `routing:\n  buckets_enabled: ${buckets_enabled}\n  sensitivity_enforced: ${sensitivity_enforced}\n  match_enabled: ${match_enabled}\n`,
+    `routing:\n  buckets_enabled: ${buckets_enabled}\n  sensitivity_enforced: ${sensitivity_enforced}\n  match_enabled: ${match_enabled}\n` + backends,
     'utf8',
   );
   return p;
@@ -493,6 +499,59 @@ ${extraRoles}defaults:
     assert.ok(lines[0].request_id);
   });
 
+  test('a focused bucket whose provider this instance lacks is a 404, and nothing is routed', async () => {
+    // noroc2027 shape: discovery names every row after its backend, and no
+    // backend (so no row) belongs to zai, kimi, codex or deepseek.
+    writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: [
+      { id: 'nemotron-l', provider: 'nvidia', card: { tier: 'free-remote', size_class: 'L' } },
+    ] }), 'utf8');
+    _resetCacheForTests();
+    let routed = 0;
+    const anyRouter = {
+      route: async (request) => {
+        routed++;
+        return { backendId: 'foreign', backendUrl: pool.base, authHeaders: {}, model: request.model };
+      },
+    };
+    await applyConfig({ buckets_enabled: true, providers: ['nvidia'] });
+    const before = pool.state.count;
+    const audit = auditSink('provider-not-configured');
+    for (const model of ['sk-zai-l', 'sk-glm-m', 'sk-kimi-s', 'sk-codex-m', 'sk-deepseek-l']) {
+      const r = await routeAndSend(
+        anyRouter, { model, agentId: 't' },
+        '/chat/completions', 'POST', HEADERS, bodyFor(model), false, audit.write,
+      );
+      assert.equal(r.status, 404, model);
+      const err = JSON.parse(Buffer.from(r.body).toString('utf8')).error;
+      assert.equal(err.code, 'model_not_found', model);
+      assert.match(err.message, /has none configured/, model);
+    }
+    assert.equal(routed, 0, 'no candidate resolution for an unconfigured provider');
+    assert.equal(pool.state.count, before, 'no upstream call');
+    // Every refusal leaves exactly one typed bucket decision on the audit trail.
+    const decisions = audit.read().filter((e) => e.details.decision === 'bucket_resolve');
+    assert.equal(decisions.length, 5, 'one bucket_resolve line per refused request');
+    for (const event of decisions) {
+      assert.equal(event.event_type, EventType.REQUEST);
+      assert.equal(event.details.phase, 'eligibility');
+      assert.equal(event.details.outcome, 'provider_not_configured');
+    }
+    assert.deepEqual(decisions.map((e) => e.details.provider), ['zai', 'zai', 'kimi', 'codex', 'deepseek'],
+      'glm is reported as its owning provider, zai');
+
+    // Negative control: the same id with the provider configured is NOT a 404.
+    // The owner-down router stands in for "zai exists but is unavailable".
+    await applyConfig({ buckets_enabled: true, providers: ['zai'] });
+    const ownerDown = {
+      route: async (request) => { throw new ModelOwnerDownError(request.model, ['zai']); },
+    };
+    const r = await routeAndSend(
+      ownerDown, { model: 'sk-zai-l', agentId: 't' },
+      '/chat/completions', 'POST', HEADERS, bodyFor('sk-zai-l'), false,
+    );
+    assert.notEqual(r.status, 404);
+  });
+
   test('a provider-focused bucket never escapes through owner-down expansion', async () => {
     writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: [
       { id: 'glm-4.7', provider: 'zai', card: { tier: 'paid-cloud', size_class: 'L' } },
@@ -508,7 +567,7 @@ ${extraRoles}defaults:
         throw new ModelOwnerDownError(request.model, ['zai']);
       },
     };
-    await applyConfig({ buckets_enabled: true });
+    await applyConfig({ buckets_enabled: true, providers: ['zai'] });
 
     const r = await routeAndSend(
       focusedRouter,
@@ -607,7 +666,7 @@ ${extraRoles}defaults:
         return { ...candidate, model: request.model };
       },
     };
-    await applyConfig({ buckets_enabled: true });
+    await applyConfig({ buckets_enabled: true, providers: ['zai', 'kimi-for-coding', 'codex'] });
 
     for (const provider of Object.keys(providers)) {
       for (const cls of ['s', 'm', 'l']) {
