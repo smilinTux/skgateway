@@ -1003,6 +1003,14 @@ export class Backend {
     this.model_claim_quarantine_cooldown_ms = typeof config.model_claim_quarantine_cooldown_ms === "number"
       ? config.model_claim_quarantine_cooldown_ms
       : DEFAULT_MODEL_CLAIM_QUARANTINE_COOLDOWN_MS;
+    // Same-backend retries for an upstream 2xx that came back with no visible
+    // content or tool calls (empty_upstream_response). Default 0 keeps the old
+    // behaviour. A single-door provider (codex) has no other backend to fail
+    // over to, so one transient empty answer used to end the caller's turn.
+    this.empty_response_retries = Number.isInteger(config.empty_response_retries) &&
+      config.empty_response_retries > 0
+      ? Math.min(config.empty_response_retries, 3)
+      : 0;
     /** @type {Map<string,{failures:number,quarantinedAt:number,lastStatus:number,lastReason:?string,probing:boolean,probingSince?:number}>} */
     this._modelClaimFailures = new Map();
 
@@ -4298,6 +4306,8 @@ export async function routeAndSend(router, request, upstreamPath, method, client
   const throttledAttempts = [];
   const transportRejections = [];
 
+  // Per-candidate count of same-backend retries after empty_upstream_response.
+  const emptyRetries = new Map();
   for (let i = 0; i < candidates.length; i++) {
     const { backendId, backendUrl, authHeaders, backend, modelClaimProbe } = candidates[i];
     // A candidate may carry a per-attempt body (e.g. the cloud-fallback
@@ -5516,6 +5526,19 @@ export async function routeAndSend(router, request, upstreamPath, method, client
         backoff_classification: lastResult.backoffClassification,
         cooldown_ms: cooldownMs,
       }, { backend: backendId, severity: "info" });
+      continue;
+    }
+
+    const emptyRetryLimit = backend?.empty_response_retries ?? 0;
+    const emptyRetriesUsed = emptyRetries.get(i) ?? 0;
+    if (modelContractFailure && responseErrorCode === "empty_upstream_response" &&
+        emptyRetriesUsed < emptyRetryLimit) {
+      emptyRetries.set(i, emptyRetriesUsed + 1);
+      console.warn(
+        `[router] 502 empty_upstream_response backend=${backendId} model=${candidateModel} ` +
+        `latency=${latencyMs}ms — retrying same backend (${emptyRetriesUsed + 1}/${emptyRetryLimit})`
+      );
+      i--; // the loop's i++ lands on the same candidate again
       continue;
     }
 
