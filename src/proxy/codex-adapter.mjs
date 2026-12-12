@@ -491,6 +491,45 @@ export function parseCodexSSE(body) {
 }
 
 /**
+ * Sanitized shape of a buffered Codex SSE body for diagnosing an empty
+ * answer: event type counts, the last event type, the response status, the
+ * incomplete reason and any error event code. Never content, never messages.
+ *
+ * @param {Buffer|string} body
+ * @returns {{bytes:number, events:Record<string,number>, last:?string, status:?string, reason:?string, errorCode:?string}}
+ */
+export function summarizeCodexSSE(body) {
+  const text = Buffer.isBuffer(body) ? body.toString("utf-8") : String(body || "");
+  const slug = (v) => (typeof v === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(v) ? v : (v == null ? null : "<text>"));
+  const out = { bytes: Buffer.byteLength(text), events: {}, last: null, status: null, reason: null, errorCode: null };
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    let evt;
+    try { evt = JSON.parse(payload); } catch { continue; }
+    const type = slug(evt.type) || "untyped";
+    out.events[type] = (out.events[type] || 0) + 1;
+    out.last = type;
+    if (evt.response?.status) out.status = slug(evt.response.status);
+    if (evt.response?.incomplete_details?.reason) out.reason = slug(evt.response.incomplete_details.reason);
+    const err = evt.error || evt.response?.error;
+    if (err) out.errorCode = slug(err.code || err.type) || "unknown";
+  }
+  return out;
+}
+
+function logEmptyCodex(body, model) {
+  const s = summarizeCodexSSE(body);
+  const events = Object.entries(s.events).map(([k, v]) => `${k}:${v}`).join(",");
+  console.warn(
+    `[codex] empty upstream answer model=${model} bytes=${s.bytes} last=${s.last} ` +
+    `status=${s.status} reason=${s.reason} error=${s.errorCode} events=${events}`
+  );
+}
+
+/**
  * Translate a buffered Codex /responses upstream answer (SSE text, or a
  * FastAPI error JSON on non-2xx) back into an OpenAI chat-completion
  * response the gateway can hand to any OpenAI client. Mirrors
@@ -528,7 +567,10 @@ export function fromCodexResponse(raw, model, clientStream = false) {
   }
 
   const parsed = parseCodexSSE(raw.body);
-  if (!parsed) return raw; // not SSE we understand: pass through untouched
+  if (!parsed) {
+    logEmptyCodex(raw.body, model);
+    return raw; // not SSE we understand: pass through untouched
+  }
 
   const { response, items } = parsed;
   const incomplete = response.status === "incomplete";
@@ -570,6 +612,7 @@ export function fromCodexResponse(raw, model, clientStream = false) {
     ? (response.incomplete_details?.reason || "incomplete")
     : null;
 
+  if (!text && !toolCalls.length) logEmptyCodex(raw.body, model);
   const message = { role: "assistant", content: text || null };
   if (toolCalls.length) message.tool_calls = toolCalls;
 

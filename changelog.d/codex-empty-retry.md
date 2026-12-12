@@ -1,0 +1,3 @@
+### Fixed
+- Router: per-backend `empty_response_retries` (default 0, max 3) retries the same door after an upstream 2xx with no visible content or tool calls (`empty_upstream_response`). A single-door provider such as codex no longer ends the caller's turn on one transient empty answer, and the retry keeps that one blip from counting toward model-claim quarantine once it succeeds.
+- Codex adapter: an empty upstream answer now logs a sanitized summary (byte count, event type counts, last event, response status, incomplete reason, error code; never content) so the cause is visible. Live chiap01 had 47 such 502s in 48 h with nothing in the log about why.
