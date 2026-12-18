@@ -38,7 +38,11 @@ jobs:
           git merge-base --is-ancestor "refs/tags/$REL_TAG" origin/main || { echo "::error::$REL_TAG is not reachable from main"; exit 1; }
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # Same Node as ci.yml and package.json engines (>=22). On Node 20 the
+          # "upstream down ... then recovers" test in
+          # tests/backend-served-model.test.mjs fails (502 !== 200), which kept
+          # every tag from 1.1.24 to 1.1.27 off npm while CI on 22 stayed green.
+          node-version: "22"
       # Plain `npm ci`. Suppressing install scripts skips better-sqlite3's native
       # binding and fails 19 tests on the bindings file, not on their merits.
       - run: npm ci
