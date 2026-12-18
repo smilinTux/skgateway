@@ -16,6 +16,9 @@
  *       raise_pool_limit                            NOT standard: escalates, never actuates
  */
 
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
 import * as operator from "../src/operator/operator.mjs";
 
 function usage() {
@@ -97,9 +100,18 @@ export async function run(argv) {
   return 2;
 }
 
-// Only run when invoked directly (not when imported by tests).
-const invokedDirectly =
-  process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+// Only run when invoked directly (not when imported by tests). npm installs the
+// bin as a symlink (node_modules/.bin/skgateway), so argv[1] is the link path
+// while import.meta.url is the real file: resolve the link before comparing, or
+// an installed `skgateway` exits 0 having done nothing.
+function invokedPath() {
+  try {
+    return pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return null;
+  }
+}
+const invokedDirectly = Boolean(process.argv[1]) && import.meta.url === invokedPath();
 if (invokedDirectly) {
   run(process.argv.slice(2)).then((code) => process.exit(code));
 }
