@@ -7,6 +7,16 @@
   "bin": {
     "skgateway": "bin/skgateway.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "config/*.example",
+    "config/model-cards.overrides.yaml",
+    "docs/specs/joule-grade-vocabulary.json",
+    "sql/",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "start": "node src/index.mjs",
     "dev": "node --watch src/index.mjs",
