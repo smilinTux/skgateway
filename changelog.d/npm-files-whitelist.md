@@ -1,0 +1,2 @@
+- Publish only the runtime to npm: a `files` whitelist in `package.json` ships `bin/`, `src/`, the example configs, the model-card overrides, the grade vocabulary and `sql/`, instead of the whole repo (tests, docs, deploy scripts and the live estate configs no longer go out).
+- Fix the `skgateway` CLI doing nothing when installed from npm: the bin runs through a symlink, so the run-when-invoked-directly check now resolves the link before comparing.
