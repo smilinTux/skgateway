@@ -30,7 +30,11 @@ export const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 function clampRetryAfterAt(at, observedAt) {
   return Number.isFinite(at) && Number.isFinite(observedAt) ? Math.min(at, observedAt + MAX_RETRY_AFTER_MS) : at;
 }
-const ZAI_RECOVERY_MODELS = Object.freeze(["glm-4.5", "glm-4.6", "glm-4.7", "glm-5", "glm-5.3"]);
+/** How long throttle or availability evidence counts as current. */
+export const CAPACITY_EVIDENCE_TTL_MS = 48 * 60 * 60 * 1000;
+const ZAI_RECOVERY_MODELS = Object.freeze([
+  "glm-4.5", "glm-4.6", "glm-4.7", "glm-5", "glm-5.3", "glm-5.3-flash", "glm-5.4",
+]);
 
 /** Keep shared provider recovery on the exact claims qualified for fleet use. */
 export function selectProviderRecoveryModels(provider, models) {
@@ -63,6 +67,7 @@ export function capacityStatus(provider, model, { now = Date.now(), path = CAPAC
   const modelRecord = store[`model:${provider}:${model}`];
   let record = providerRecord?.state === "throttled" ? providerRecord : (modelRecord || providerRecord);
   if (!record) return { state: "unknown", reason: null, retry_at: null, probe_state: "none", current: false };
+  const isModelRecord = record === modelRecord;
   if (record === modelRecord && provider === "zai" && record.scope === "model" &&
       (record.reason === "malformed_response" || record.reason === "backend_cooldown") &&
       Number.isFinite(record.observed_at) && Number.isFinite(record.retry_at)) {
@@ -88,8 +93,25 @@ export function capacityStatus(provider, model, { now = Date.now(), path = CAPAC
     record = { ...record, probe_state: "pending",
       retry_at: Math.max(nextProbeAt, clampRetryAfterAt(record.retry_after_at, record.observed_at) || 0) };
   }
-  const current = Number.isFinite(record.observed_at) && now - record.observed_at <= 48 * 60 * 60 * 1000;
+  const current = Number.isFinite(record.observed_at) && now - record.observed_at <= CAPACITY_EVIDENCE_TTL_MS;
   if (record.state === "available") return { ...record, current };
+  // A model throttle nobody has refreshed inside the evidence window says
+  // nothing about the upstream today. The scheduler only probes current
+  // records and only the fleet recovery ids, and ordinary requests are
+  // refused while a record reads throttled, so such a record used to hold
+  // its model forever (2026-12-15: five z.ai ids refused for 68 to 88 days
+  // by September and October records while z.ai served them all). Once its
+  // retry deadline has also passed, report it as unknown: the next real
+  // request is admitted, and its outcome clears the record or rewrites it
+  // with fresh evidence. The record stays on disk until then. Provider-wide
+  // evidence is deliberately left fail closed.
+  if (isModelRecord && record.scope === "model" && !current &&
+      (!Number.isFinite(record.retry_at) || now >= record.retry_at)) {
+    return { state: "unknown", scope: "model", reason: null, retry_at: null,
+      probe_state: "none", current: false,
+      expired: { reason: record.reason || null,
+        observed_at: Number.isFinite(record.observed_at) ? record.observed_at : null } };
+  }
   return { ...record, state: "throttled", current };
 }
 
