@@ -169,7 +169,8 @@ export function classificationWarrantsAlert(evt, rule = {}) {
  * The sk-alert level for a SIEM event, or `info` when it should stay local.
  * An explicit `severity` wins. A severity-less record is judged by its
  * `event` name: classifications by {@link classificationWarrantsAlert},
- * policy blocks are `warn`, anything else is routine `info`.
+ * policy blocks (including a `client.untagged` that was rejected) are
+ * `warn`, anything else is routine `info`.
  *
  * @param {object} evt
  * @param {{classification?: object}} [opts]
@@ -185,6 +186,7 @@ export function alertLevelFor(evt, { classification } = {}) {
   }
   if (POLICY_BLOCK_EVENTS.has(name) || POLICY_BLOCK_EVENT.test(name)) return "warn";
   if (name === "authz.decide" && evt.decision === "deny") return "warn";
+  if (name === "client.untagged" && evt.rejected === true) return "warn";
   return "info";
 }
 

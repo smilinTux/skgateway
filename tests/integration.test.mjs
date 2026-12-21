@@ -19,6 +19,8 @@ import { join } from "node:path";
 import { toSiemEvent, classifyRequest } from "../src/classifiers/engine.mjs";
 import { loadConfig } from "../src/config.mjs";
 
+// A config path that does not exist loads the built-in defaults (loadConfig
+// does not throw for a missing file), which is what this test needs.
 const DEFAULTS = (await loadConfig({ configPath: "/nonexistent/skgw-pubsub-retention.yaml", silent: true })).current();
 
 import {
@@ -240,6 +242,9 @@ describe("severity-less audit events", () => {
       assert.equal(forwardSiemEvent({ event, ts: "x" }), false, event);
     }
     assert.equal(alertLevelFor({ event: "authz.decide", decision: "allow" }), "info");
+    // Logged-only untagged traffic (grace period) is per-request noise.
+    assert.equal(alertLevelFor({ event: "client.untagged", rejected: false }), "info");
+    assert.equal(alertLevelFor({ event: "client.untagged" }), "info");
     assert.equal(readdirSync(home).includes("pubsub"), false);
   });
 
@@ -248,6 +253,7 @@ describe("severity-less audit events", () => {
       assert.equal(alertLevelFor({ event }), "warn", event);
     }
     assert.equal(alertLevelFor({ event: "authz.decide", decision: "deny" }), "warn");
+    assert.equal(alertLevelFor({ event: "client.untagged", rejected: true }), "warn");
     assert.equal(forwardSiemEvent({ event: "client_auth.denied", reason: "bad_token", status: 401 }), true);
     const msgs = readTopic("skgateway.warn");
     assert.equal(msgs.length, 1);

@@ -82,7 +82,8 @@ The hook fans out to three sinks:
    as `warn` only when its risk is at or above
    `classification.alert.min_risk_level` (default `suspicious`) or it carries
    a jailbreak or injection signal; policy blocks (`*.denied`,
-   `client.rate_limited`, `client.alert`, an `authz.decide` deny) are `warn`;
+   `client.rate_limited`, `client.alert`, an `authz.decide` deny, a
+   `client.untagged` with `rejected: true`) are `warn`;
    every other severity-less record (`identity.resolved`,
    `client_auth.accepted`, routine classifications, ...) stays in
    `audit.jsonl` only. Each published event is one file under
