@@ -77,7 +77,17 @@ The hook fans out to three sinks:
 2. **skcapstone sk-alert bus** (automatic when present): when `~/.skcapstone`
    exists and `SK_STANDALONE` is unset, `warn`, `error`, and `critical` events
    are published to the mesh-wide sk-alert bus (routine `info` events are
-   dropped to avoid flooding). Absent that tree, this is a no-op.
+   dropped to avoid flooding). Absent that tree, this is a no-op. An event
+   with no `severity` is judged by name: a `prompt.classified` is published
+   as `warn` only when its risk is at or above
+   `classification.alert.min_risk_level` (default `suspicious`) or it carries
+   a jailbreak or injection signal; policy blocks (`*.denied`,
+   `client.rate_limited`, `client.alert`, an `authz.decide` deny) are `warn`;
+   every other severity-less record (`identity.resolved`,
+   `client_auth.accepted`, routine classifications, ...) stays in
+   `audit.jsonl` only. Each published event is one file under
+   `~/.skcapstone/pubsub/topics/skgateway.<level>/`, removed after its TTL
+   by skcapstone's pubsub retention timer.
 3. **Syslog** (RFC 5424, disabled by default): ship events to a syslog
    collector or SIEM.
 
