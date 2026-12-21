@@ -1299,7 +1299,7 @@ function siemHook(evt) {
   } catch (e) {
     console.warn("[skgateway] siem append failed:", e.message);
   }
-  try { skcapstone.forwardSiemEvent(evt); } catch {}
+  try { skcapstone.forwardSiemEvent(evt, { classification: config.classification?.alert }); } catch {}
   for (const out of syslogOutputs) {
     try { out.write(evt); } catch { /* never let syslog break the hot path */ }
   }

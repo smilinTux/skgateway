@@ -121,17 +121,90 @@ export function alert(event, payload = {}, level = "info") {
   return false;
 }
 
+/** Classification risk levels, lowest to highest (classifiers/classifier.mjs scoreRisk). */
+export const RISK_LEVELS = ["normal", "sensitive", "suspicious", "critical"];
+
 /**
- * Forward a skgateway SIEM event to the shared bus, gated by severity.
- * Routine `info` events are dropped to avoid flooding the mesh; warn and
- * above (rate limits, upstream/backend errors, policy blocks) are shared.
+ * Defaults for which `prompt.classified` events reach the shared bus. Mirrors
+ * `classification.alert` in src/config.mjs; any field the caller leaves out
+ * falls back to these.
+ */
+export const DEFAULT_CLASSIFICATION_ALERT = Object.freeze({
+  min_risk_level: "suspicious",
+  jailbreak: true,
+  injection: true,
+});
+
+/**
+ * Severity-less gateway audit events that are policy blocks and so worth a
+ * warning on the shared bus. Every other severity-less event (identity.resolved,
+ * client_auth.accepted, token_ratio.sample, ...) is routine and stays in the
+ * audit log only.
+ */
+const POLICY_BLOCK_EVENT = /(?:^|[._])(?:denied|rate_limited)$/;
+const POLICY_BLOCK_EVENTS = new Set(["client.alert"]);
+
+/**
+ * Whether a `prompt.classified` SIEM record is worth a warning: risk at or
+ * above `min_risk_level`, a jailbreak signal or a prompt-injection signal (each
+ * switchable). An unknown `min_risk_level` falls back to the default rather
+ * than silently alerting on everything.
  *
- * @param {{event_type?:string, severity?:string, details?:object}} evt
+ * @param {object} evt  record from classifiers/engine.mjs toSiemEvent().
+ * @param {object} [rule] `classification.alert` config.
+ * @returns {boolean}
+ */
+export function classificationWarrantsAlert(evt, rule = {}) {
+  const r = { ...DEFAULT_CLASSIFICATION_ALERT, ...(rule || {}) };
+  let min = RISK_LEVELS.indexOf(String(r.min_risk_level || "").toLowerCase());
+  if (min < 0) min = RISK_LEVELS.indexOf(DEFAULT_CLASSIFICATION_ALERT.min_risk_level);
+  const level = RISK_LEVELS.indexOf(String(evt?.risk_level || "normal").toLowerCase());
+  if (level >= min) return true;
+  if (r.jailbreak !== false && evt?.jailbreak === true) return true;
+  if (r.injection !== false && evt?.injection === true) return true;
+  return false;
+}
+
+/**
+ * The sk-alert level for a SIEM event, or `info` when it should stay local.
+ * An explicit `severity` wins. A severity-less record is judged by its
+ * `event` name: classifications by {@link classificationWarrantsAlert},
+ * policy blocks are `warn`, anything else is routine `info`.
+ *
+ * @param {object} evt
+ * @param {{classification?: object}} [opts]
+ * @returns {string}
+ */
+export function alertLevelFor(evt, { classification } = {}) {
+  if (evt.severity !== undefined && evt.severity !== null && evt.severity !== "") {
+    return levelForSeverity(evt.severity);
+  }
+  const name = String(evt.event || evt.event_type || "");
+  if (name === "prompt.classified") {
+    return classificationWarrantsAlert(evt, classification) ? "warn" : "info";
+  }
+  if (POLICY_BLOCK_EVENTS.has(name) || POLICY_BLOCK_EVENT.test(name)) return "warn";
+  if (name === "authz.decide" && evt.decision === "deny") return "warn";
+  return "info";
+}
+
+/**
+ * Forward a skgateway SIEM event to the shared bus, gated by level.
+ * Routine `info` events are dropped to avoid flooding the mesh; warn and
+ * above (rate limits, upstream/backend errors, policy blocks, risky or
+ * jailbreak classifications) are shared. A record without a `severity` is no
+ * longer treated as `warn`: that default published every routine
+ * `prompt.classified` (and every other severity-less audit record) to
+ * `skgateway.warn`, millions of files on a busy host.
+ *
+ * @param {{event_type?:string, event?:string, severity?:string, details?:object}} evt
+ * @param {{classification?: object}} [opts] `classification` is the
+ *   `classification.alert` config block.
  * @returns {boolean} true if forwarded to the shared bus.
  */
-export function forwardSiemEvent(evt) {
+export function forwardSiemEvent(evt, opts = {}) {
   if (!evt || typeof evt !== "object") return false;
-  const level = levelForSeverity(evt.severity);
+  const level = alertLevelFor(evt, opts);
   if (!NOTIFY_LEVELS.has(level)) return false;
   const { event_type, severity, details, ...rest } = evt;
   return alert(event_type || "siem_event", { severity, ...details, ...rest }, level);
