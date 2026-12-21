@@ -315,6 +315,7 @@ test("untagged: audit event with remote and grace warning, never rejected by def
   assert.equal(r.client, "untagged");
   const e = events.find((x) => x.event === "client.untagged");
   assert.equal(e.remote, "10.0.0.9");
+  assert.equal(e.rejected, false);
   assert.match(e.warning, /grace until 2026-11-21/);
   assert.equal(JSON.stringify(events).includes("messages"), false);
   clock.t = Date.parse("2026-11-23T18:00:00Z");
@@ -326,11 +327,12 @@ test("untagged: audit event with remote and grace warning, never rejected by def
 });
 
 test("reject_untagged: true answers 400, tagged callers pass", () => {
-  const { configPath, make } = setup();
+  const { configPath, make, events } = setup();
   writeFileSync(configPath, readFileSync(configPath, "utf8").replace("reject_untagged: false", "reject_untagged: true"));
   const g = make();
   const r = g.check({ headers: {}, model: "qwen" }).reject;
   assert.equal(r.status, 400);
+  assert.equal(events.filter((x) => x.event === "client.untagged").at(-1).rejected, true);
   assert.equal(JSON.parse(r.body).error.code, "client_untagged");
   assert.equal(g.check({ headers: { "x-app": "x" }, model: "qwen" }).reject, null);
 });

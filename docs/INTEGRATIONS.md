@@ -112,7 +112,9 @@ await out.close();
 ## The skcapstone bridge
 
 `src/integration.mjs` is a related but distinct integration: it forwards
-`warn`+ SIEM events onto the mesh-wide sk-alert bus by writing Syncthing-synced
+`warn`+ SIEM events (a severity-less record counts as `info` unless it is a
+policy block or a risky or jailbreak classification, see
+`alertLevelFor()`) onto the mesh-wide sk-alert bus by writing Syncthing-synced
 files under `~/.skcapstone` (a polyglot, broker-free bridge to the Python side).
 It is not an `OutputAdapter` (it is called directly from the SIEM hook in
 `src/index.mjs`), but it follows the same principles: present-or-degrade,

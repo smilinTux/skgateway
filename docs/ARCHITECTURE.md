@@ -323,7 +323,7 @@ daemon-independent.
 
 ```mermaid
 flowchart TD
-    EV["SIEM event<br/>severity in info·warn·error·critical"] --> MAP["severity -> sk-alert level"]
+    EV["SIEM event<br/>severity in info·warn·error·critical"] --> MAP["severity -> sk-alert level<br/>(no severity: info, except policy blocks<br/>and classifications at or above<br/>classification.alert, which are warn)"]
     MAP --> GATE{"level in {warn,error,critical}?<br/>AND ~/.skcapstone exists<br/>AND SK_STANDALONE unset"}
     GATE -->|no| LOCAL["local logging only (no-op)"]
     GATE -->|yes| WRITE["atomic write JSON"]

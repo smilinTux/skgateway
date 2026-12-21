@@ -285,10 +285,23 @@ const DEFAULTS = {
   //   enabled    — run the engine + emit SIEM labels (default true; pure observability)
   //   classifier — registered classifier name to use (default "heuristic")
   //   gate       — RESERVED: allow labels to influence routing/policy (default false)
+  //   alert      : which classifications are also published to the shared
+  //                sk-alert bus as `skgateway.warn` (src/integration.mjs). Every
+  //                classification still goes to the audit log; only these leave
+  //                the host. Routine ones stay local, so the bus is not flooded.
+  //     min_risk_level: lowest risk level that warns: normal | sensitive |
+  //                      suspicious | critical (default suspicious, score 6+)
+  //     jailbreak:      warn on a detected jailbreak signal (default true)
+  //     injection:      warn on a detected prompt-injection signal (default true)
   classification: {
     enabled: true,
     classifier: 'heuristic',
     gate: false,
+    alert: {
+      min_risk_level: 'suspicious',
+      jailbreak: true,
+      injection: true,
+    },
   },
 
   // Evidence and budget monitoring (docs/EVIDENCE-BUDGET-MONITORING.md). OFF by

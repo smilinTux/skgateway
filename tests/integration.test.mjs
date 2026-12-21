@@ -16,11 +16,20 @@ import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { toSiemEvent, classifyRequest } from "../src/classifiers/engine.mjs";
+import { loadConfig } from "../src/config.mjs";
+
+// A config path that does not exist loads the built-in defaults (loadConfig
+// does not throw for a missing file), which is what this test needs.
+const DEFAULTS = (await loadConfig({ configPath: "/nonexistent/skgw-pubsub-retention.yaml", silent: true })).current();
+
 import {
   isPresent,
   levelForSeverity,
   alert,
   forwardSiemEvent,
+  alertLevelFor,
+  classificationWarrantsAlert,
   registerService,
   SERVICE,
 } from "../src/integration.mjs";
@@ -151,4 +160,109 @@ test("startup can advertise an explicit reachable liveness endpoint", () => {
   process.env.SKGATEWAY_HEALTH_URL = "https://gateway.example/health";
   assert.equal(registerService(), true);
   assert.equal(JSON.parse(readFileSync(join(home, "registry", "skgateway.json"))).health_url, process.env.SKGATEWAY_HEALTH_URL);
+});
+
+/** A prompt.classified record shaped like classifiers/engine.mjs toSiemEvent(). */
+function classified(over = {}) {
+  return {
+    ts: new Date().toISOString(),
+    event: "prompt.classified",
+    engine: "heuristic",
+    category: "chat",
+    risk_score: 0,
+    risk_level: "normal",
+    jailbreak: false,
+    injection: false,
+    ...over,
+  };
+}
+
+describe("prompt.classified forwarding (routine classifications stay local)", () => {
+  test("a routine classification is not published to skgateway.warn", () => {
+    assert.equal(forwardSiemEvent(classified()), false);
+    assert.equal(readTopic("skgateway.warn").length, 0);
+  });
+
+  test("a real routine request classifies as normal and is not published", () => {
+    const r = classifyRequest([{ role: "user", content: "write a haiku about tea" }]);
+    const evt = toSiemEvent(r, { agent_id: "a", path: "/v1/chat/completions" });
+    assert.equal(evt.risk_level, "normal");
+    assert.equal(forwardSiemEvent(evt, { classification: DEFAULTS.classification.alert }), false);
+    assert.equal(readTopic("skgateway.warn").length, 0);
+  });
+
+  test("sensitive risk is below the default threshold", () => {
+    assert.equal(forwardSiemEvent(classified({ risk_level: "sensitive", risk_score: 4 })), false);
+  });
+
+  for (const level of ["suspicious", "critical"]) {
+    test(`${level} risk is published as warn`, () => {
+      assert.equal(forwardSiemEvent(classified({ risk_level: level, risk_score: 7 })), true);
+      const msgs = readTopic("skgateway.warn");
+      assert.equal(msgs.length, 1);
+      assert.equal(msgs[0].payload.event, "prompt.classified");
+      assert.equal(msgs[0].payload.risk_level, level);
+    });
+  }
+
+  test("a jailbreak or injection signal is published even at normal risk", () => {
+    assert.equal(forwardSiemEvent(classified({ jailbreak: true })), true);
+    assert.equal(forwardSiemEvent(classified({ injection: true, injection_type: "delimiter" })), true);
+    assert.equal(readTopic("skgateway.warn").length, 2);
+  });
+
+  test("the threshold is configurable", () => {
+    const lower = { min_risk_level: "sensitive" };
+    assert.equal(forwardSiemEvent(classified({ risk_level: "sensitive" }), { classification: lower }), true);
+    const higher = { min_risk_level: "critical" };
+    assert.equal(forwardSiemEvent(classified({ risk_level: "suspicious" }), { classification: higher }), false);
+    const quiet = { jailbreak: false, injection: false };
+    assert.equal(classificationWarrantsAlert(classified({ jailbreak: true, injection: true }), quiet), false);
+    assert.equal(readTopic("skgateway.warn").length, 1);
+  });
+
+  test("an unknown min_risk_level falls back to the default, never to everything", () => {
+    assert.equal(classificationWarrantsAlert(classified(), { min_risk_level: "bogus" }), false);
+    assert.equal(classificationWarrantsAlert(classified({ risk_level: "suspicious" }), { min_risk_level: "bogus" }), true);
+  });
+
+  test("the shipped config default matches the integration default", () => {
+    assert.deepEqual(DEFAULTS.classification.alert, {
+      min_risk_level: "suspicious",
+      jailbreak: true,
+      injection: true,
+    });
+  });
+});
+
+describe("severity-less audit events", () => {
+  test("routine per-request events are not published", () => {
+    for (const event of ["identity.resolved", "client_auth.accepted", "operator_auth.accepted", "token_ratio.sample", "token_ratio.skipped", "nonstream_flip", "request.unserved"]) {
+      assert.equal(alertLevelFor({ event }), "info", event);
+      assert.equal(forwardSiemEvent({ event, ts: "x" }), false, event);
+    }
+    assert.equal(alertLevelFor({ event: "authz.decide", decision: "allow" }), "info");
+    // Logged-only untagged traffic (grace period) is per-request noise.
+    assert.equal(alertLevelFor({ event: "client.untagged", rejected: false }), "info");
+    assert.equal(alertLevelFor({ event: "client.untagged" }), "info");
+    assert.equal(readdirSync(home).includes("pubsub"), false);
+  });
+
+  test("policy blocks are still published as warn", () => {
+    for (const event of ["client_auth.denied", "operator_auth.denied", "request_limit.denied", "client.cap_denied", "client.rate_limited", "client.alert"]) {
+      assert.equal(alertLevelFor({ event }), "warn", event);
+    }
+    assert.equal(alertLevelFor({ event: "authz.decide", decision: "deny" }), "warn");
+    assert.equal(alertLevelFor({ event: "client.untagged", rejected: true }), "warn");
+    assert.equal(forwardSiemEvent({ event: "client_auth.denied", reason: "bad_token", status: 401 }), true);
+    const msgs = readTopic("skgateway.warn");
+    assert.equal(msgs.length, 1);
+    assert.equal(msgs[0].payload.event, "client_auth.denied");
+  });
+
+  test("an explicit severity still wins", () => {
+    assert.equal(alertLevelFor({ event: "identity.resolved", severity: "error" }), "error");
+    assert.equal(alertLevelFor({ event: "client_auth.denied", severity: "info" }), "info");
+    assert.equal(alertLevelFor({ event: "prompt.classified", severity: "bogus" }), "warn");
+  });
 });

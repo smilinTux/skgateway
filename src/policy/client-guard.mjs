@@ -332,6 +332,9 @@ export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = ()
       siem({
         ts: new Date(t).toISOString(), event: "client.untagged", client, remote, path, model: model ?? null,
         user_agent: headers["user-agent"] ?? null,
+        // true when this request is refused below (a policy block, which the
+        // sk-alert bridge publishes as warn); false while untagged is only logged.
+        rejected: cfg.reject_untagged === true,
         ...(grace ? { warning: dayOf(t) <= String(grace)
           ? `untagged request: send x-app (SKGW_CLIENT); grace until ${grace}, after that reject_untagged may be switched on`
           : `untagged request after the grace date ${grace}` } : {}),
