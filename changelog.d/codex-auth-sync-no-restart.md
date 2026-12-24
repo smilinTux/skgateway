@@ -1,0 +1,1 @@
+- `sync-codex-auth.sh` installs a renewed Codex credential without restarting the gateway (the router re-reads the file when its mtime changes), then proves it with one synthetic probe. A busy gateway no longer keeps a revoked login in service.
