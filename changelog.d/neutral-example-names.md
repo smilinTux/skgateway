@@ -1,0 +1,1 @@
+- Private project and personal names are out of the tool selection keywords, comments and docs. `project`, `notion`, `board`, `kanban` and `milestone` still select the project tools.
