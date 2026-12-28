@@ -102,14 +102,14 @@ backends:
       - qwen3.6-27b-abliterated
     priority: 1
 
-  tyler-ornith:                            # ornith-1.0-35b, .150 primary
+  remote-ornith:                            # ornith-1.0-35b, .150 primary
     url: http://192.168.0.150:8087/v1
     auth_type: none
     models:
       - ornith-1.0-35b
       - ornith-big
     priority: 5
-  tyler-ornith-b:                          # ornith-1.0-35b, .153 failover
+  remote-ornith-b:                          # ornith-1.0-35b, .153 failover
     url: http://192.168.0.153:8087/v1
     auth_type: none
     models:
@@ -238,7 +238,7 @@ On a healthy start you will see lines like:
 
 ```
 [skgateway] listening on http://0.0.0.0:18780
-[skgateway] backends: local, tyler-ornith, tyler-ornith-b, nvidia, anthropic, ollama
+[skgateway] backends: local, remote-ornith, remote-ornith-b, nvidia, anthropic, ollama
 [skgateway] metrics collector initialized
 [skgateway] identity registry loaded (N agents, anonymous allowed, auth-gate OFF)
 [skgateway] dashboard server started on port 18781

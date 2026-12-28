@@ -96,7 +96,7 @@ export const DEFAULT_TOOL_GROUPS = {
   ],
 
   // Identity & Auth
-  "identity|did|auth|pma|capauth|verify|mesh|peer": [
+  "identity|did|auth|membership|capauth|verify|mesh|peer": [
     "capauth_profile", "capauth_verify", "capauth_pma_status",
     "capauth_mesh_peers", "capauth_mesh_status",
   ],
@@ -120,7 +120,7 @@ export const DEFAULT_TOOL_GROUPS = {
   ],
 
   // Projects & Notion
-  "notion|project|brother john|swapseat|swap seat|chiro|davidrich|board|kanban|milestone": [
+  "notion|project|board|kanban|milestone": [
     "notion_read", "notion_append", "notion_add_todo", "sessions_spawn", "subagents", "exec", "read",
   ],
 

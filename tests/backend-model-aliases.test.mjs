@@ -62,10 +62,10 @@ describe("per-backend model_aliases", () => {
     other = await strictUpstream("other", "qwen3.8-27b");
     router = createRouter({
       backends: {
-        "tyler-primary": { url: a.base, auth_type: "none", no_failover: true, priority: 3,
-          models: ["tyler-primary"], model_aliases: { "tyler-primary": "qwen3.8-27b" } },
-        "tyler-secondary": { url: b.base, auth_type: "none", no_failover: true, priority: 3,
-          models: ["tyler-secondary"], model_aliases: { "tyler-secondary": "qwen3.8-27b" } },
+        "remote-primary": { url: a.base, auth_type: "none", no_failover: true, priority: 3,
+          models: ["remote-primary"], model_aliases: { "remote-primary": "qwen3.8-27b" } },
+        "remote-secondary": { url: b.base, auth_type: "none", no_failover: true, priority: 3,
+          models: ["remote-secondary"], model_aliases: { "remote-secondary": "qwen3.8-27b" } },
         chiap08: { url: other.base, auth_type: "none", priority: 3, models: ["qwen3.8-27b"] },
       },
       failover: false,
@@ -74,12 +74,12 @@ describe("per-backend model_aliases", () => {
   after(async () => { await a.close(); await b.close(); await other.close(); });
 
   test("gateway id reaches only its backend, under the upstream name", async () => {
-    const res = await send("tyler-primary");
+    const res = await send("remote-primary");
     assert.equal(res.status, 200);
     assert.deepEqual(a.seen, ["qwen3.8-27b"]);
     assert.equal(b.seen.length, 0);
     assert.equal(other.seen.length, 0);
-    const res2 = await send("tyler-secondary");
+    const res2 = await send("remote-secondary");
     assert.equal(res2.status, 200);
     assert.deepEqual(b.seen, ["qwen3.8-27b"]);
   });
