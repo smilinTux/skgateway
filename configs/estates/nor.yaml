@@ -94,14 +94,14 @@ backends:
   ## deepreinforce-ai_Ornith-1.0-35B-Q4_K_M.gguf at n_ctx=262144, so the existing
   ## model_limits (800000/320000) apply unchanged.
   ##
-  ## 2026-08-05: REMOVED the two Tyler failover backends (tyler-ornith .150:8087,
-  ## tyler-ornith-b .153:8087). Both have been EHOSTUNREACH since 2026-07-21 and
+  ## 2026-08-05: REMOVED the two remote failover backends (remote-ornith .150:8087,
+  ## remote-ornith-b .153:8087). Both have been EHOSTUNREACH since 2026-07-21 and
   ## were the ONLY failover targets, so a transient chiap08 5xx failed over to two
   ## dead boxes -> a hard request failure, and the router marked chiap08 DEGRADED
   ## on the resulting error-rate blip (the observed "flakiness"). chiap08 is
   ## verified healthy (plain + concurrent + 39KB tool-laden payloads all 200), so
   ## it is now the SOLE ornith-1.0-35b backend and a blip retries it instead of
-  ## cascading to nothing. Re-add the Tyler boxes (priority 5/6) if they return.
+  ## cascading to nothing. Re-add the remote boxes (priority 5/6) if they return.
    ## REMOVED 2026-08-16 on Chef's instruction: "remove ornith-big, consider it
   ## gone". The chiap08-ornith backend (100.81.238.58:11436, ornith-aeon.service)
   ## has been connection-REFUSED since at least 2026-08-14, and `ornith-big` was
@@ -112,7 +112,7 @@ backends:
   ##
   ## To restore: start `ornith-aeon.service` on chiap08, then re-add a backend
   ## block pointing at http://100.81.238.58:11436/v1 with priority 4. The old
-  ## block also carried ornith-1.0-35b and noted Tyler boxes at priority 5/6.
+  ## block also carried ornith-1.0-35b and noted remote boxes at priority 5/6.
 
   ## Qwen3.8 27B Huihui abliterated Q4_K_M, chiap01 B70 card 1, an independent
   ## replica at :18810 (llama-server, n_ctx 32768). Added to the RUNTIME config
@@ -435,7 +435,7 @@ model_limits:
   ornith-1.0-9b:                              { max_body_bytes: 104750,   max_system_bytes: 42000   }  # compatibility alias on the 1.5 server
   ornith-tiny:                                { max_body_bytes: 104750,   max_system_bytes: 42000   }  # alias of Ornith 1.5 9B
   qwen3.6-27b-abliterated:                    { max_body_bytes: 419000,   max_system_bytes: 168000  }
-  ## 256K context (ornith-1.0-35b on Tyler's .150/.153:8087 — verified n_ctx=256000)
+  ## 256K context (ornith-1.0-35b on the remote boxes, .150/.153:8087 — verified n_ctx=256000)
   ## RETIRED 2026-08-16 (Chef: "there is no model of that any more"). ornith-big
   ## and ornith-1.0-35b both lived on chiap08 :11436 via ornith-aeon.service,
   ## which is retired and STAYS retired: a 35B beside llama-qwen38 contends for
