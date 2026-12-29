@@ -1,0 +1,1 @@
+- fix(contract): accept additional numeric counters inside `prompt_tokens_details` and `completion_tokens_details`. DeepSeek added `safety_tokens`, and the one-key check turned every streamed DeepSeek call into `502 invalid_upstream_completion`. The known counts are still required and bounded.
