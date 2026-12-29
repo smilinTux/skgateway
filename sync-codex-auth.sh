@@ -17,7 +17,8 @@ set -euo pipefail
 SRC_HOST="${CODEX_AUTH_SRC_HOST:-local}"
 SRC_PATH="${CODEX_AUTH_SRC_PATH:-.codex/auth.json}"
 DEST="${CODEX_AUTH_DEST:-$HOME/skgateway-codex/secrets/codex-auth.json}"
-UNIT="${CODEX_GATEWAY_UNIT:-skgateway-codex}"
+GATEWAY_URL="${CODEX_GATEWAY_URL:-http://127.0.0.1:18790}"
+PROBE_MODEL="${CODEX_PROBE_MODEL:-gpt-6.2-sol}"
 
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
@@ -70,19 +71,35 @@ if idt.count(".") == 2:
 PY
 
 if [ -f "$DEST" ] && cmp -s "$TMP" "$DEST"; then
-    echo "  credential unchanged; not restarting ${UNIT}"
+    echo "  credential unchanged"
     exit 0
 fi
 
+# Install WITHOUT restarting the gateway (owner Chef 2026-12-24). The router
+# re-reads this file whenever its mtime changes, so the next Codex request uses
+# the new account and calls already in flight are not cut. A restart here needed
+# an idle gate, and under fleet load the gateway is never idle: from 2026-12-22
+# to 2026-12-24 every run skipped and Codex answered 401 on a revoked login.
+#
+# Rename into place so a request never reads a half-written file.
 [ -f "$DEST" ] && cp -p "$DEST" "${DEST}.bak-$(date +%Y%m%d-%H%M%S)"
-install -m 600 "$TMP" "$DEST"
-echo "  credential updated at ${DEST}"
+NEW="$(mktemp "${DEST}.new.XXXXXX")"
+trap 'rm -f "$TMP" "$NEW"' EXIT
+install -m 600 "$TMP" "$NEW"
+mv -f "$NEW" "$DEST"
+echo "  credential updated at ${DEST}; no gateway restart"
 
-systemctl --user restart "$UNIT"
-sleep 3
-if systemctl --user is-active --quiet "$UNIT"; then
-    echo "  ${UNIT} restarted and active"
+# Prove the running gateway accepts it with one tiny request. The synthetic
+# marker is what lets a probe through while the provider is cooling down after
+# auth failures. Never print the response body.
+CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 \
+    -H 'Content-Type: application/json' \
+    -H 'x-app: codex-auth-sync' -H 'x-sk-context: public' -H 'x-sk-probe: synthetic' \
+    -d "{\"model\":\"${PROBE_MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word ok.\"}]}" \
+    "${GATEWAY_URL}/v1/chat/completions" || true)"
+if [ "$CODE" = "200" ]; then
+    echo "  gateway probe OK: Codex answers with the new credential"
 else
-    echo "FATAL: ${UNIT} did not come back after the credential update" >&2
+    echo "FATAL: credential installed but the gateway Codex probe returned HTTP ${CODE:-000}" >&2
     exit 1
 fi
