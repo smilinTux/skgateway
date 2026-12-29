@@ -83,3 +83,33 @@ test("edge case: a non-final chunk's top-level usage: null does not poison an ot
   ]);
   assert.equal(result.status, 200);
 });
+
+test("DeepSeek's safety_tokens beside reasoning_tokens is accepted (2026-12-25 502 storm)", () => {
+  const result = sseResponse([
+    contentFrame(null),
+    contentFrame("stop"),
+    usageFrame({
+      prompt_tokens: 100, completion_tokens: 20, total_tokens: 120,
+      prompt_tokens_details: { cached_tokens: 80, audio_tokens: 0 },
+      completion_tokens_details: { reasoning_tokens: 18, safety_tokens: 0 },
+    }),
+  ]);
+  assert.equal(result.status, 200);
+  assert.match(result.body.toString(), /"safety_tokens":0/);
+});
+
+test("malformed detail blocks are still rejected, extra keys included", () => {
+  const base = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 };
+  for (const details of [
+    { prompt_tokens_details: { audio_tokens: 0 } },
+    { prompt_tokens_details: { cached_tokens: 101 } },
+    { completion_tokens_details: { safety_tokens: 0 } },
+    { completion_tokens_details: { reasoning_tokens: 21 } },
+    { completion_tokens_details: { reasoning_tokens: 1, safety_tokens: -1 } },
+    { completion_tokens_details: { reasoning_tokens: 1, safety_tokens: "0" } },
+    { completion_tokens_details: { reasoning_tokens: 1, safety_tokens: { nested: 1 } } },
+  ]) {
+    const result = sseResponse([contentFrame(null), contentFrame("stop"), usageFrame({ ...base, ...details })]);
+    assert.equal(result.status, 502, JSON.stringify(details));
+  }
+});

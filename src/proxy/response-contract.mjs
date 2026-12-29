@@ -228,19 +228,24 @@ function hasValidUsage(usage) {
   // still rejected; this only equates null with absent.
   if (Object.hasOwn(usage, "prompt_tokens_details") && usage.prompt_tokens_details != null) {
     const details = usage.prompt_tokens_details;
-    if (!details || typeof details !== "object" || Array.isArray(details)
-        || Object.keys(details).length !== 1 || !Object.hasOwn(details, "cached_tokens")
-        || !Number.isSafeInteger(details.cached_tokens) || details.cached_tokens < 0
-        || details.cached_tokens > usage.prompt_tokens) return false;
+    if (!hasValidUsageDetails(details, "cached_tokens", usage.prompt_tokens)) return false;
   }
   if (Object.hasOwn(usage, "completion_tokens_details") && usage.completion_tokens_details != null) {
     const details = usage.completion_tokens_details;
-    if (!details || typeof details !== "object" || Array.isArray(details)
-        || Object.keys(details).length !== 1 || !Object.hasOwn(details, "reasoning_tokens")
-        || !Number.isSafeInteger(details.reasoning_tokens) || details.reasoning_tokens < 0
-        || details.reasoning_tokens > usage.completion_tokens) return false;
+    if (!hasValidUsageDetails(details, "reasoning_tokens", usage.completion_tokens)) return false;
   }
   return true;
+}
+
+// The known count must be present and no larger than its parent. Providers add
+// sibling counters without notice (DeepSeek added `safety_tokens` around
+// 2026-12-25, which turned every streamed call into a 502), so any other key is
+// accepted as long as it is a sane token count. Anything else is still malformed.
+function hasValidUsageDetails(details, requiredKey, ceiling) {
+  if (!details || typeof details !== "object" || Array.isArray(details)
+      || !Object.hasOwn(details, requiredKey) || details[requiredKey] > ceiling) return false;
+  return Object.values(details)
+    .every((value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_USAGE_TOKENS);
 }
 
 function hasCompletedToolCalls(calls) {

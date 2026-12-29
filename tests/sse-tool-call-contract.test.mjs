@@ -260,7 +260,8 @@ describe("completed SSE tool-call structure", () => {
       { cached_tokens: -1 },
       { cached_tokens: 4 },
       { cached_tokens: "0" },
-      { cached_tokens: 0, extra: 0 },
+      { cached_tokens: 0, extra: -1 },
+      { cached_tokens: 0, extra: "0" },
     ]) assertCompletionRejected(rawResponse([contentFrame("stop"), usageFrame(details), "data: [DONE]"]));
 
     // null == absent, and absent is accepted.
