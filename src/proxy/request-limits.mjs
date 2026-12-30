@@ -11,7 +11,8 @@
  * Defaults match the transport ceilings already in use: 120000 bytes for the
  * full request body, 40000 bytes for the system/developer message slice.
  * Both are overridable from config (global `sanitizer.*`, or per-model via
- * `model_limits.<model>.*`).
+ * `model_limits.<model>.*`, where `<model>` is an exact id or a family key
+ * such as `claude-*`).
  */
 
 const DEFAULT_BODY_BYTES = 120000;
@@ -23,6 +24,25 @@ function positive(value, fallback) {
     throw new TypeError('Request byte limit must be a positive safe integer');
   }
   return result;
+}
+
+/**
+ * Look up a model in a limits map. An exact id wins, then the longest family
+ * key (a prefix ending in `*`, e.g. `claude-*`), so a newly released model of a
+ * known family does not fall back to the small global default.
+ *
+ * @template T
+ * @param {Record<string, T>|undefined} map
+ * @param {string|undefined} model
+ * @returns {T|undefined}
+ */
+export function limitsForModel(map, model) {
+  if (!map || !model) return undefined;
+  if (Object.hasOwn(map, model)) return map[model];
+  const family = Object.keys(map)
+    .filter((key) => key.endsWith('*') && model.startsWith(key.slice(0, -1)))
+    .sort((a, b) => b.length - a.length)[0];
+  return family === undefined ? undefined : map[family];
 }
 
 /**
@@ -38,8 +58,8 @@ function positive(value, fallback) {
  */
 export function modelRequestLimits(config = {}, model, requestedModel = model) {
   const defaults = config.sanitizer || {};
-  const concrete = config.model_limits?.[model] || {};
-  const requested = requestedModel !== model ? config.model_limits?.[requestedModel] : null;
+  const concrete = limitsForModel(config.model_limits, model) || {};
+  const requested = requestedModel !== model ? limitsForModel(config.model_limits, requestedModel) : null;
   const maxBodyBytes = positive(concrete.max_body_bytes,
     positive(defaults.max_body_bytes, DEFAULT_BODY_BYTES));
   const maxSystemBytes = positive(concrete.max_system_bytes,

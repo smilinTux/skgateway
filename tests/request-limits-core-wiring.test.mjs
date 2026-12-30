@@ -90,7 +90,10 @@ describe("handleRequest explicit byte limits", () => {
       // exactly where the reduced-tools retry has room to act.
       maxBodyBytes: 50000,
       maxSystemBytes: 2000,
-      modelLimits: { m: { maxBodyBytes: 6000, maxSystemBytes: 2000 } },
+      modelLimits: {
+        m: { maxBodyBytes: 6000, maxSystemBytes: 2000 },
+        "fam-*": { maxBodyBytes: 40000, maxSystemBytes: 9000 },
+      },
       proactiveToolLimit: 3,
       logger: { log: () => {}, warn: () => {}, error: () => {} },
     });
@@ -133,6 +136,14 @@ describe("handleRequest explicit byte limits", () => {
     assert.equal(parsed.error.param, "system");
     assert.match(parsed.error.message, /history was not modified/);
     assert.equal(up.requests.length, 0, "an oversized request must never reach the upstream");
+  });
+
+  test("a family key raises the limit for a model that has no entry of its own", async () => {
+    up.requests.length = 0;
+    const messages = [{ role: "system", content: "s".repeat(3000) }, { role: "user", content: "hello" }];
+    const res = await post(gwPort, "/chat/completions", JSON.stringify({ model: "fam-new", messages }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(up.requests[0].body.toString()).messages, messages);
   });
 
   test("failure case: ingress rejects a body too large to admit before it is ever parsed", async () => {

@@ -231,7 +231,7 @@ wire_api = "responses"
 
 - The stream is written once the whole answer is ready, as on `/v1/messages`. A failure therefore keeps its real HTTP status with an OpenAI-style error body (`429` and `5xx` are what Codex retries), and failover is invisible to the client. Tokens do not arrive incrementally.
 - Reasoning is not returned: the sanitizer removes it from every chat answer.
-- The transport limits in [`request-limits.mjs`](../src/proxy/request-limits.mjs) apply to the translated body, tool schemas included. A Codex profile with many MCP servers can exceed them (one measured at 325 KB of chat body against the default 120000) and is answered `413 request_too_large`. Disable the MCP servers the session does not need, or raise `model_limits.<model>.max_body_bytes` for the serving models.
+- The transport limits in [`request-limits.mjs`](../src/proxy/request-limits.mjs) apply to the translated body, tool schemas included. A Codex profile with many MCP servers can exceed them (one measured at 325 KB of chat body against the default 120000) and is answered `413 request_too_large`. Disable the MCP servers the session does not need, or raise `model_limits.<model>.max_body_bytes` for the serving models (`<model>` is an exact id or a family key such as `claude-*`).
 - Codex also asks `GET /v1/models?client_version=...` for its own model metadata format. The gateway answers `404`; Codex logs it and uses fallback metadata.
 
 ---

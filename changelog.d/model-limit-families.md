@@ -1,0 +1,1 @@
+- `model_limits` accepts a family key ending in `*`, such as `claude-*`. An exact id still wins, then the longest family key. New Claude models were discovered automatically but had no limit entry, so a request over the 120000-byte default was trimmed or refused until someone added the id by hand.

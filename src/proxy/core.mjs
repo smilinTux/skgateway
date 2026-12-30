@@ -56,7 +56,7 @@ import http from "node:http";
 import { URL } from "node:url";
 
 import { sendUpstream } from "./upstream.mjs";
-import { ingressRequestLimit, requestLimitError, requestLimitResponse } from "./request-limits.mjs";
+import { ingressRequestLimit, limitsForModel, requestLimitError, requestLimitResponse } from "./request-limits.mjs";
 import { reduceTools, stripToolCallHistory } from "./tools.mjs";
 import {
   normalizeSystemMessageOrder,
@@ -163,7 +163,8 @@ export const DEFAULT_CONFIG = {
   },
 
   /**
-   * Per-model body/system byte limits.  Keys are exact model IDs.
+   * Per-model body/system byte limits.  Keys are exact model IDs, or a
+   * family key ending in `*` (e.g. `claude-*`); an exact ID wins.
    * When a request matches, maxBodyBytes and maxSystemBytes are overridden
    * for that request only — global defaults apply to everything else.
    *
@@ -615,7 +616,7 @@ export function applyModelLimits(parsed, cfg) {
     return { applied: false, ok: true, body: null, bodyBytes: 0, systemBytes: 0 };
   }
 
-  const perModel = cfg.modelLimits?.[parsed.model || ""];
+  const perModel = limitsForModel(cfg.modelLimits, parsed.model);
   const effectiveCfg = perModel ? { ...cfg, ...perModel } : cfg;
 
   trimSystemMessages(parsed, effectiveCfg);
@@ -783,7 +784,7 @@ export async function handleRequest(clientReq, clientRes, cfg) {
   // enabled_toolsets) succeed on the first request rather than being bounced
   // to retry smaller itself.
   if (parsed) {
-    const perModelCfg = { ...cfg, ...cfg.modelLimits?.[parsed.model || ""] };
+    const perModelCfg = { ...cfg, ...limitsForModel(cfg.modelLimits, parsed.model) };
     let rejection = requestLimitError(body, perModelCfg);
     if (rejection && Array.isArray(parsed.tools) && parsed.tools.length > cfg.proactiveToolLimit) {
       const reducedTools = cfg.toolReducer(parsed.tools, parsed.messages, cfg.proactiveToolLimit);

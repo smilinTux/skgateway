@@ -12,7 +12,7 @@
 import http from "node:http";
 import { loadConfig, getConfig } from "./config.mjs";
 import { createProxyServer, handleRequest, buildConfig, trimSystemMessages, trimConversationHistory } from "./proxy/core.mjs";
-import { ingressRequestLimit, requestLimitResponse } from "./proxy/request-limits.mjs";
+import { ingressRequestLimit, limitsForModel, requestLimitResponse } from "./proxy/request-limits.mjs";
 import { createRouter, routeAndSend, startKimiAuthKeepalive, warnUnmatchedNoFailover } from "./proxy/router.mjs";
 import { normalizeSystemMessageOrder, sanitizeResponse, sanitizeSSEBody } from "./proxy/sanitizer.mjs";
 import { applyCapacityView, availabilityState, buildModelCatalog, reconcileModeFromConfig, tagLocalModels, mergeDiscoveredCatalog, isModelAvailable, isCatalogDisabledBackend, excludedModelIds, withoutExcludedModels } from "./proxy/advertise.mjs";
@@ -2820,7 +2820,7 @@ export const server = http.createServer(async (req, res) => {
 
         // Resolve per-model limits (overrides global defaults)
         const modelLimits = buildModelLimits(config.model_limits || {});
-        const perModel = modelLimits[parsedModel] || {};
+        const perModel = limitsForModel(modelLimits, parsedModel) || {};
         const maxBodyBytes = perModel.maxBodyBytes || 120000;
         const maxSystemBytes = perModel.maxSystemBytes || 40000;
 

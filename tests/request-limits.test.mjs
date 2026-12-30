@@ -17,11 +17,50 @@ import assert from "node:assert/strict";
 import {
   modelRequestLimits,
   ingressRequestLimit,
+  limitsForModel,
   requestLimitError,
   requestLimitResponse,
 } from "../src/proxy/request-limits.mjs";
 
+describe("limitsForModel", () => {
+  const map = {
+    "claude-*": { max_body_bytes: 800000 },
+    "claude-haiku-*": { max_body_bytes: 300000 },
+    "claude-opus-5-5": { max_body_bytes: 900000 },
+  };
+
+  test("a family key covers a model nobody has listed yet", () => {
+    assert.equal(limitsForModel(map, "claude-sonnet-5-6").max_body_bytes, 800000);
+  });
+
+  test("an exact id beats a family key, and the longest family key wins", () => {
+    assert.equal(limitsForModel(map, "claude-opus-5-5").max_body_bytes, 900000);
+    assert.equal(limitsForModel(map, "claude-haiku-6").max_body_bytes, 300000);
+  });
+
+  test("no match, no model and no map give undefined", () => {
+    assert.equal(limitsForModel(map, "gpt-6"), undefined);
+    assert.equal(limitsForModel(map, undefined), undefined);
+    assert.equal(limitsForModel(undefined, "claude-opus-5-5"), undefined);
+  });
+
+  test("only a trailing * is a family key, and object members never match", () => {
+    assert.equal(limitsForModel({ "*-5": {} }, "claude-5"), undefined);
+    assert.equal(limitsForModel({}, "constructor"), undefined);
+  });
+});
+
 describe("modelRequestLimits", () => {
+  test("a family key sets the limit, and still narrows through an alias", () => {
+    const config = { model_limits: {
+      "claude-*": { max_body_bytes: 800000, max_system_bytes: 320000 },
+      "small-*": { max_body_bytes: 50000 },
+    } };
+    assert.deepEqual(modelRequestLimits(config, "claude-sonnet-5-6"),
+      { maxBodyBytes: 800000, maxSystemBytes: 320000 });
+    assert.equal(modelRequestLimits(config, "claude-sonnet-5-6", "small-alias").maxBodyBytes, 50000);
+  });
+
   test("happy path: falls back to chi's defaults when config is empty", () => {
     const limits = modelRequestLimits({}, "some-model");
     assert.equal(limits.maxBodyBytes, 120000);
