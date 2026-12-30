@@ -41,6 +41,7 @@ writeFileSync(REG_PATH, "contexts: {}\n", "utf8");
 process.env.SKMODELS_REGISTRY = REG_PATH;
 
 const { loadConfig, getConfig, reloadConfig, assertProviderRoutes } = await import("../src/config.mjs");
+const { resolve } = await import("../src/proxy/registry.mjs");
 
 let _n = 0;
 /** Write `yaml` to a fresh temp file and return its path. */
@@ -135,6 +136,26 @@ describe("assertProviderRoutes() rule coverage", () => {
       reg,
     );
     assert.deepEqual(errs, []);
+  });
+
+  test("a registry backend name is accepted, as the router resolves it", () => {
+    const reg = join(TMP, `reg-${_n++}.yaml`);
+    writeFileSync(reg, `
+backends:
+  qwen4-chiap08: { url: "http://x:11439/v1", model: qwen4-35b-heretic, kind: chat }
+  no-url: { model: orphan }
+contexts:
+  agent:lumina: qwen4-chiap08
+  agent:jarvis: no-url
+`, "utf8");
+    assert.equal(resolve({ context: "agent:lumina" }, reg).backend, "qwen4-chiap08");
+    const errs = assertProviderRoutes(
+      { backends: baseBackends, routing: { strict_targets: true } },
+      [],
+      reg,
+    );
+    assert.equal(errs.length, 1, "only the backend the router cannot dial is dangling");
+    assert.match(errs[0], /agent:jarvis/);
   });
 
   test("strict_targets: false disables the agent-context dangling check", () => {
@@ -236,6 +257,17 @@ describe("assertProviderRoutes() rule coverage", () => {
 describe("boot assertion (loadConfig)", () => {
   test("a valid config boots cleanly", async () => {
     setDefaultRegistry({}); // no agent pins
+    const cfg = (await loadConfig({ configPath: yamlFile(VALID_YAML), silent: true })).current();
+    assert.equal(cfg.server.port, 19980);
+  });
+
+  test("an agent context naming a registry backend boots", async () => {
+    writeFileSync(REG_PATH, `
+backends:
+  qwen4-chiap08: { url: "http://x:11439/v1", model: qwen4-35b-heretic, kind: chat }
+contexts:
+  agent:lumina: qwen4-chiap08
+`, "utf8");
     const cfg = (await loadConfig({ configPath: yamlFile(VALID_YAML), silent: true })).current();
     assert.equal(cfg.server.port, 19980);
   });

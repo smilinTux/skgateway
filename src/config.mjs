@@ -26,7 +26,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { load as yamlLoad } from 'js-yaml';
-import { isRegistryRouted, loadRegistry } from './proxy/registry.mjs';
+import { isRegistryRouted, loadRegistry, resolve as resolveRegistry } from './proxy/registry.mjs';
 import { assertCodexConfigPurity, assertCodexRegistryPurity } from './policy/codex-purity.mjs';
 import { normalizeGenericParticipation } from './policy/generic-participation.mjs';
 
@@ -360,8 +360,8 @@ const DEFAULTS = {
   //
   // strict_targets: PROVIDER-ROUTE ASSERTION. When true (default) the boot +
   // reload config validation fails fast if any registry `agent:*` context target
-  // is a dangling reference (neither a registry role nor a model served by a
-  // declared backend). Set false to defer that check to first request.
+  // is a dangling reference (not a registry role, not a registry backend, and
+  // not a model served by a declared backend). Set false to defer that check to first request.
   //
   // match_enabled: CAPABILITY-AWARE ROUTING MASTER GATE (design 7.2, cards
   // P4.1-P4.4), DEFAULT OFF. Governs BOTH the registry `@match` role ranking
@@ -858,8 +858,9 @@ function modelMatchesPattern(pattern, model) {
  *      skmodels registry, not config. Every `agent:<id>` context target must
  *      resolve to a known route: a registry role (sk-* alias OR a named role-key
  *      in the registry `roles:` map, judged with the router's own
- *      isRegistryRouted predicate so config validation and the router agree), or
- *      a model served by at least one declared backend. A dangling target
+ *      isRegistryRouted predicate so config validation and the router agree), a
+ *      registry backend the router can resolve, or a model served by at least
+ *      one declared backend. A dangling target
  *      (typo'd model / removed backend) is rejected. Gated by
  *      routing.strict_targets (default true) so a deploy can opt out with
  *      strict_targets: false and defer the check to first request.
@@ -1042,10 +1043,13 @@ export function assertProviderRoutes(
       const t = target.trim();
       if (isRegistryRouted({ model: t }, registryPath)) continue; // sk-* role or named registry role-key
       if (servedByBackend(t)) continue;             // concrete model on a backend
+      // Registry backend name (e.g. "qwen4-chiap08"). Ask the router's own
+      // resolver, so boot accepts exactly what a live request would.
+      if (resolveRegistry({ context: key }, registryPath)) continue;
       errs.push(
         `registry context "${key}" -> "${t}" is a dangling route: no declared ` +
-        `backend serves it and it is not a registry role (sk-* or a role-key ` +
-        `in the skmodels registry) ` +
+        `backend serves it and it is not a role or a usable backend in the ` +
+        `skmodels registry ` +
         `(set routing.strict_targets: false to defer this to first request)`,
       );
     }
