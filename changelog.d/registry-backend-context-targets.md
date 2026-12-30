@@ -1,0 +1,1 @@
+- An `agent:<id>` context in the skmodels registry may name a registry backend (`skmodels set agent:<id> <backend>`), as the router already allowed. The boot check rejected it as a dangling route, so the gateway would not start.
