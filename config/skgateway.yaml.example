@@ -284,8 +284,10 @@ sanitizer:
 
 ## Optional per-model context limits. Formula: max_body_bytes = context_tokens
 ## * 4 bytes * 0.80; max_system_bytes = max_body_bytes * 0.40. Add entries as
-## needed; models without an entry use the sanitizer defaults above.
+## needed; models without an entry use the sanitizer defaults above. A key ending
+## in * covers a model family, new releases included; an exact id wins over it.
 model_limits:
+  claude-*:        { max_body_bytes: 800000, max_system_bytes: 320000 }
   ornith-1.0-9b:   { max_body_bytes: 419000, max_system_bytes: 168000 }
   ornith-1.0-35b:  { max_body_bytes: 800000, max_system_bytes: 320000 }
   ## Codex subscription family: 272K context (provider-declared). Formula:
