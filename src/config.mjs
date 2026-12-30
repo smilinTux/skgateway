@@ -260,7 +260,9 @@ const DEFAULTS = {
       // The Haiku 5.5 list price above is the up-to-100k prompt tier, a floor
       // (over 100k it is 0.50 in / 2.50 out).
       'claude-fable-5-2': { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+      'claude-opus-5-6': { input: 0, output: 0, cache_read: 0, cache_write: 0 },
       'claude-opus-5-5': { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+      'claude-sonnet-5-6': { input: 0, output: 0, cache_read: 0, cache_write: 0 },
       'claude-sonnet-5-5': { input: 0, output: 0, cache_read: 0, cache_write: 0 },
       'claude-haiku-5-5': { input: 0, output: 0, cache_read: 0, cache_write: 0 },
       'moonshotai/kimi-k2.6': { input: 0, output: 0 },

@@ -416,6 +416,29 @@ describe("cost tracking — per-request cost from tokens × price (card 9bbcd420
     }
   });
 
+  test("OpenAI cache-write tokens use the cache-write rate only", () => {
+    const dir = mkdtempSync(join(tmpdir(), "skgw-cache-write-cost-"));
+    let collector;
+    try {
+      collector = createMetricsCollector(metricsCfg(dir));
+      feedCost(collector, {
+        agentId: "lumina", model: "claude-sonnet-4-6",
+        usage: {
+          prompt_tokens: 1_000_000,
+          completion_tokens: 0,
+          prompt_tokens_details: { cached_tokens: 500_000, cache_write_tokens: 400_000 },
+        },
+      });
+      const row = collector.getCosts({ agentId: "lumina" })[0];
+      assert.ok(Math.abs(row.input_cost - 0.3) < 1e-9);
+      assert.ok(Math.abs(row.cache_read_cost - 0.15) < 1e-9);
+      assert.ok(Math.abs(row.cache_write_cost - 0.15) < 1e-9);
+    } finally {
+      collector?.close?.();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("streamed OpenAI usage is retained for token and cost sensing", () => {
     const dir = mkdtempSync(join(tmpdir(), "skgw-stream-cost-"));
     let collector;
