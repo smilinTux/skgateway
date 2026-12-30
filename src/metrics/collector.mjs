@@ -472,6 +472,13 @@ export function extractTokens({ headers = {}, body = {} } = {}) {
       cacheRead = cachedPrompt;
       if (usedPromptTokens && input !== null) input = Math.max(0, input - cacheRead);
     }
+    // Not an OpenAI field: OpenRouter's name, also sent by claude-code-api. Like
+    // cached_tokens it is a part of prompt_tokens, billed at its own rate.
+    const writtenPrompt = u.prompt_tokens_details?.cache_write_tokens;
+    if (cacheWrite === null && Number.isSafeInteger(writtenPrompt) && writtenPrompt >= 0) {
+      cacheWrite = writtenPrompt;
+      if (usedPromptTokens && input !== null) input = Math.max(0, input - cacheWrite);
+    }
   }
 
   return {

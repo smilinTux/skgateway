@@ -1,0 +1,1 @@
+- Model cards for `claude-opus-5-6` (XL) and `claude-sonnet-5-6` (L), so size buckets can pick them. Instances that fence Anthropic out of the generic buckets are unaffected.
