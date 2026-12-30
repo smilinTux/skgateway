@@ -88,14 +88,15 @@ export function isPeak(ms, { peak_windows_utc = [], peak_weekdays = [], holidays
 /**
  * Dollars for one call from a price table: served model, then requested model,
  * then backend. An entry is { input, output, cached } (input = cache miss,
- * cached = cache hit) or { peak: {...}, offpeak: {...} } picked by the call's
+ * cached = cache hit, cache_write = written to the cache, priced as input when
+ * not set) or { peak: {...}, offpeak: {...} } picked by the call's
  * request time `at` against the schedule (peak_windows_utc, peak_weekdays, holidays).
  */
-export function estimateDollars(prices = {}, { model, modelServed, backend, input = 0, output = 0, cached = 0, at = null }, schedule = {}) {
+export function estimateDollars(prices = {}, { model, modelServed, backend, input = 0, output = 0, cached = 0, written = 0, at = null }, schedule = {}) {
   let p = prices[modelServed] || prices[model] || prices[backend];
   if (!p) return null;
   if (p.peak || p.offpeak) p = (isPeak(at, schedule) ? p.peak : p.offpeak) || p.offpeak || p.peak;
-  return ((input || 0) * (p.input || 0) + (output || 0) * (p.output || 0) + (cached || 0) * (p.cached || 0)) / 1e6;
+  return ((input || 0) * (p.input || 0) + (output || 0) * (p.output || 0) + (cached || 0) * (p.cached || 0) + (written || 0) * (p.cache_write ?? p.input ?? 0)) / 1e6;
 }
 
 export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = () => null, siem = () => {}, now = Date.now, log = console } = {}) {
@@ -286,9 +287,10 @@ export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = ()
     if (!db) return;
     const t = now();
     try {
-      const cached = new Map();
-      for (const r of db.prepare("SELECT req_id, cache_read_tokens FROM token_usage WHERE ts >= ?").iterate(t - 26 * 3600e3)) {
+      const cached = new Map(), written = new Map();
+      for (const r of db.prepare("SELECT req_id, cache_read_tokens, cache_write_tokens FROM token_usage WHERE ts >= ?").iterate(t - 26 * 3600e3)) {
         if (r.cache_read_tokens) cached.set(r.req_id, r.cache_read_tokens);
+        if (r.cache_write_tokens) written.set(r.req_id, r.cache_write_tokens);
       }
       const today = dayOf(t);
       let n = 0;
@@ -302,7 +304,7 @@ export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = ()
         const input = r.input_tokens || 0, output = r.output_tokens || 0;
         u.calls += 1;
         u.tokens += input + output;
-        u.dollars += estimateDollars(cfg.prices, { model: r.model, modelServed: r.model_served, backend: r.backend, input, output, cached: cached.get(r.id) || 0, at: r.started_at }, cfg) || 0;
+        u.dollars += estimateDollars(cfg.prices, { model: r.model, modelServed: r.model_served, backend: r.backend, input, output, cached: cached.get(r.id) || 0, written: written.get(r.id) || 0, at: r.started_at }, cfg) || 0;
         n++;
       }
       log.log?.(`[client-guard] seeded ${n} successful calls for ${today} from request_log`);
@@ -401,12 +403,12 @@ export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = ()
     if (!active() || !isFamily(backend) || !(statusCode >= 200 && statusCode < 400)) return;
     const t = now();
     const tok = extractTokens({ headers, body: body ?? {} });
-    const input = tok.input_tokens || 0, output = tok.output_tokens || 0, cached = tok.cache_read_tokens || 0;
+    const input = tok.input_tokens || 0, output = tok.output_tokens || 0, cached = tok.cache_read_tokens || 0, written = tok.cache_write_tokens || 0;
     lastUse.set(backend, t);
     const u = usageFor(client || "untagged", backend, t);
     u.calls += 1;
     u.tokens += input + output;
-    u.dollars += estimateDollars(cfg.prices, { model, modelServed, backend, input, output, cached, at: at ?? t }, cfg) || 0;
+    u.dollars += estimateDollars(cfg.prices, { model, modelServed, backend, input, output, cached, written, at: at ?? t }, cfg) || 0;
     checkCapAlert(client || "untagged", backend, u, t);
   }
 
@@ -434,9 +436,10 @@ export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = ()
     const t = now();
     const d = Math.min(31, Math.max(1, Math.floor(Number(days) || 1)));
     const since = t - d * 86400e3;
-    const cached = new Map();
-    for (const r of db.prepare("SELECT req_id, cache_read_tokens FROM token_usage WHERE ts >= ?").iterate(since)) {
+    const cached = new Map(), written = new Map();
+    for (const r of db.prepare("SELECT req_id, cache_read_tokens, cache_write_tokens FROM token_usage WHERE ts >= ?").iterate(since)) {
       if (r.cache_read_tokens) cached.set(r.req_id, r.cache_read_tokens);
+      if (r.cache_write_tokens) written.set(r.req_id, r.cache_write_tokens);
     }
     const agg = new Map();
     // ponytail: full scan of request_log (no started_at index), fine for a loopback admin call.
@@ -444,11 +447,11 @@ export function createClientGuard({ configPath = DEFAULT_CONFIG_PATH, getDb = ()
       const day = dayOf(r.started_at);
       const k = `${day}\t${r.client || "untagged"}\t${r.backend || "none"}`;
       let a = agg.get(k);
-      if (!a) { a = { day, client: r.client || "untagged", provider: r.backend || "none", calls: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, dollars: 0, unpriced_calls: 0 }; agg.set(k, a); }
+      if (!a) { a = { day, client: r.client || "untagged", provider: r.backend || "none", calls: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, cache_write_tokens: 0, dollars: 0, unpriced_calls: 0 }; agg.set(k, a); }
       a.calls += 1;
-      const input = r.input_tokens || 0, output = r.output_tokens || 0, c = cached.get(r.id) || 0;
-      a.input_tokens += input; a.output_tokens += output; a.cached_tokens += c;
-      const usd = estimateDollars(cfg.prices, { model: r.model, modelServed: r.model_served, backend: r.backend, input, output, cached: c, at: r.started_at }, cfg);
+      const input = r.input_tokens || 0, output = r.output_tokens || 0, c = cached.get(r.id) || 0, w = written.get(r.id) || 0;
+      a.input_tokens += input; a.output_tokens += output; a.cached_tokens += c; a.cache_write_tokens += w;
+      const usd = estimateDollars(cfg.prices, { model: r.model, modelServed: r.model_served, backend: r.backend, input, output, cached: c, written: w, at: r.started_at }, cfg);
       if (usd === null) a.unpriced_calls += 1; else a.dollars += usd;
     }
     const rows = [...agg.values()].map((a) => ({ ...a, dollars: Math.round(a.dollars * 1e4) / 1e4 }))

@@ -267,6 +267,12 @@ test("post-alerts.py posts outbox lines once and resumes after a failure", () =>
 });
 
 // ── 5. prices and spend ──
+test("estimateDollars: cache writes use cache_write, or input when it is not set", () => {
+  const call = { model: "m", written: 1e6 };
+  assert.equal(estimateDollars({ m: { input: 4, output: 20, cached: 0.2, cache_write: 5 } }, call), 5);
+  assert.equal(estimateDollars({ m: { input: 4, output: 20, cached: 0.2 } }, call), 4);
+});
+
 test("estimateDollars: served model, then requested model, then backend; unknown is null", () => {
   const prices = { "deepseek-v4-pro": { input: 1, output: 2, cached: 0.1 }, zai: { input: 3, output: 0 } };
   assert.equal(estimateDollars(prices, { model: "deepseek-v4-pro", input: 1e6, output: 1e6, cached: 1e6 }), 3.1);
@@ -277,13 +283,14 @@ test("estimateDollars: served model, then requested model, then backend; unknown
 function metricsDb() {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE request_log (id TEXT PRIMARY KEY, started_at INTEGER, client TEXT, backend TEXT, model TEXT, model_served TEXT, input_tokens INTEGER, output_tokens INTEGER, status_code INTEGER);
-           CREATE TABLE token_usage (req_id TEXT, ts INTEGER, cache_read_tokens INTEGER);`);
+           CREATE TABLE token_usage (req_id TEXT, ts INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER);`);
   const ins = db.prepare("INSERT INTO request_log VALUES (?,?,?,?,?,?,?,?,?)");
   ins.run("r1", NOON - 3600e3, "lane-b", "deepseek", "deepseek-v4-pro", null, 1e6, 1e6, 200);
   ins.run("r2", NOON - 3600e3, null, "deepseek", "deepseek-v4-pro", null, 0, 0, 200);
   ins.run("r3", NOON - 13 * 3600e3, "lane-b", "deepseek", "deepseek-v4-pro", null, 1e6, 0, 200); // yesterday in Chicago
   ins.run("r4", NOON - 60e3, "lane-b", "local-qwen", "qwen", null, 9, 9, 200);
-  db.prepare("INSERT INTO token_usage VALUES (?,?,?)").run("r1", NOON - 3600e3, 1e6);
+  db.prepare("INSERT INTO token_usage VALUES (?,?,?,?)").run("r1", NOON - 3600e3, 1e6, null);
+  db.prepare("INSERT INTO token_usage VALUES (?,?,?,?)").run("r3", NOON - 13 * 3600e3, null, 2e6);
   return db;
 }
 
@@ -299,7 +306,8 @@ test("seed from request_log at boot, snapshot and spend per day, client and prov
   const key = (r) => `${r.day}|${r.client}|${r.provider}`;
   const byKey = Object.fromEntries(s.rows.map((r) => [key(r), r]));
   assert.equal(byKey["2026-11-14|lane-b|deepseek"].dollars, 3.1);
-  assert.equal(byKey["2026-11-13|lane-b|deepseek"].dollars, 1);
+  assert.equal(byKey["2026-11-13|lane-b|deepseek"].dollars, 3, "1M input plus 2M cache writes at the input price");
+  assert.equal(byKey["2026-11-13|lane-b|deepseek"].cache_write_tokens, 2e6);
   assert.equal(byKey["2026-11-14|lane-b|local-qwen"].unpriced_calls, 1);
   // two more successful deepseek calls hit the cap of 3 seeded with today's rows
   ok(guard, "lane-b", "deepseek");
