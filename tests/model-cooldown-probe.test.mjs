@@ -246,3 +246,47 @@ test("router has no reference to the removed parseRetryAfterMs helper (#204 and 
   assert.equal(/parseRetryAfterMs/.test(src), false);
   assert.match(src, /parseResetDelayMs\(retryAfter\);\s*\n\s*const retryAfterAt/);
 });
+
+test("stale model throttle evidence expires instead of refusing requests forever", (t) => {
+  const path = fixture(t);
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 100 * DAY;
+  // Shape of the chiap01 records found 2026-12-15: outside the fleet recovery
+  // list, never probed, deadline long past.
+  writeFileSync(path, JSON.stringify({
+    "provider:zai": { state: "available", scope: "provider", observed_at: now - 1000 },
+    "model:zai:glm-5.2": { state: "throttled", scope: "model", reason: "malformed_response",
+      retry_at: now - 87 * DAY + 60_000, observed_at: now - 87 * DAY, probe_state: "pending" },
+  }));
+  const status = capacity.capacityStatus("zai", "glm-5.2", { now, path });
+  assert.equal(status.state, "unknown");
+  assert.equal(status.current, false);
+  assert.deepEqual(status.expired, { reason: "malformed_response", observed_at: now - 87 * DAY });
+  const admission = capacity.admitCapacity("zai", "glm-5.2", { now, path });
+  assert.equal(admission.admitted, true);
+  assert.equal(admission.probe, false);
+  // The record stays on disk until a real outcome replaces it.
+  assert.equal(raw(path, "glm-5.2").reason, "malformed_response");
+});
+
+test("a model throttle inside the evidence window still refuses ordinary requests", (t) => {
+  const path = fixture(t);
+  const now = 5_000_000_000;
+  throttle(path, now - capacity.CAPACITY_EVIDENCE_TTL_MS + 60_000);
+  const status = capacity.capacityStatus("zai", "glm-5", { now, path });
+  assert.equal(status.state, "throttled");
+  assert.equal(status.current, true);
+  assert.equal(capacity.admitCapacity("zai", "glm-5", { now, path }).admitted, false);
+});
+
+test("stale provider-wide throttle evidence stays fail closed", (t) => {
+  const path = fixture(t);
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 100 * DAY;
+  writeFileSync(path, JSON.stringify({
+    "provider:zai": { state: "throttled", scope: "provider", reason: "subscription_exhausted",
+      retry_at: now - 9 * DAY, observed_at: now - 10 * DAY, probe_state: "pending" },
+  }));
+  assert.equal(capacity.capacityStatus("zai", "glm-5", { now, path }).state, "throttled");
+  assert.equal(capacity.admitCapacity("zai", "glm-5", { now, path }).admitted, false);
+});

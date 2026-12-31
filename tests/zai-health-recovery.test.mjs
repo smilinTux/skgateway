@@ -273,8 +273,8 @@ test("the shared recovery probe gives reasoning GLM a verified response budget",
 test("Z.ai recovery selects only canonical fleet claims from discovery", () => {
   assert.deepEqual(selectProviderRecoveryModels("zai", [
     "glm-4.5", "glm-4.5-air", "glm-4.6", "glm-4.7", "glm-5",
-    "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.3-flash",
-  ]), ["glm-4.5", "glm-4.6", "glm-4.7", "glm-5", "glm-5.3"]);
+    "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4",
+  ]), ["glm-4.5", "glm-4.6", "glm-4.7", "glm-5", "glm-5.3", "glm-5.3-flash", "glm-5.4"]);
   assert.deepEqual(selectProviderRecoveryModels("zai", ["glm-4.5", "glm-5"]), ["glm-4.5", "glm-5"]);
 });
 
