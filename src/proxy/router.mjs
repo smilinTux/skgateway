@@ -384,6 +384,7 @@ function inferProviderFromBackend(backendId) {
   if (id.includes('openrouter')) return 'openrouter';
   if (id.includes('zai')) return 'zai';
   if (id.includes('codex')) return 'codex';
+  if (id.includes('deepseek')) return 'deepseek';
   if (id.includes('kimi')) return 'kimi';
   // Local sovereign backends (chiap08-qwen38, chiap08-ornith, etc.)
   if (id.includes('chiap') || id.includes('ornith') || id.includes('qwen') || id === 'local') {

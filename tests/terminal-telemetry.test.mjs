@@ -59,6 +59,26 @@ test("terminal row persists observed status, outcome, timings, tokens, and estim
   });
 });
 
+test("a pool request is priced at the model that served it, not the pool name", () => {
+  withCollector((collector) => {
+    const usage = { responseBody: { usage: { prompt_tokens: 1000, completion_tokens: 20 } } };
+    const direct = collector.recordRequest({ model: "claude-sonnet-4-6" });
+    collector.recordResponse({ reqId: direct, statusCode: 200, ...usage });
+    const pooled = collector.recordRequest({ model: "sk-l" });
+    collector.recordResponse({ reqId: pooled, statusCode: 200, modelServed: "claude-sonnet-4-6", ...usage });
+    const aliased = collector.recordRequest({ model: "claude-sonnet-4-6" });
+    collector.recordResponse({ reqId: aliased, statusCode: 200, modelServed: "upstream-private-name", ...usage });
+
+    const rows = new Map(collector.getTerminalRequests().map((row) => [row.id, row]));
+    const expected = rows.get(direct).cost_usd;
+    assert.ok(expected > 0);
+    for (const id of [pooled, aliased]) {
+      assert.equal(rows.get(id).cost_usd, expected);
+      assert.equal(rows.get(id).cost_truth, "estimated");
+    }
+  });
+});
+
 test("missing usage, status, first byte, and pricing stay unknown rather than zero", () => {
   withCollector((collector) => {
     const pendingId = collector.recordRequest({ model: "not-in-price-table" });
