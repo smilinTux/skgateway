@@ -124,6 +124,13 @@ const PUBLIC_L_PAID_CLOUD_PROVIDERS = new Set(['deepseek']);
  */
 const PUBLIC_L_FREE_REMOTE_PROVIDERS = new Set(['openrouter', 'nvidia']);
 
+/**
+ * Per-token providers that join `sk-l` / `sk-l-public` only where the operator
+ * names them in `routing.generic_bucket_providers`. Claude may bill per call,
+ * so an instance that never listed it does not start spending on an upgrade.
+ */
+const PUBLIC_L_OPT_IN_PROVIDERS = new Set(['anthropic']);
+
 function providerOwns(entry, requested) {
   if (!requested) return true;
   const provider = String(entry?.provider || '').toLowerCase();
@@ -132,12 +139,15 @@ function providerOwns(entry, requested) {
   return provider === owner;
 }
 
-export function publicLSubscriptionOwns(entry, bucket) {
+export function publicLSubscriptionOwns(entry, bucket, routing) {
   if (bucket.provider || !['sk-l-public', 'sk-l'].includes(bucket.bucket)) return true;
   const provider = String(entry?.provider || '').toLowerCase();
   return PUBLIC_L_SUBSCRIPTION_PROVIDERS.has(provider)
     || PUBLIC_L_FREE_REMOTE_PROVIDERS.has(provider)
     || PUBLIC_L_PAID_CLOUD_PROVIDERS.has(provider)
+    || (PUBLIC_L_OPT_IN_PROVIDERS.has(provider)
+      && Array.isArray(routing?.generic_bucket_providers)
+      && routing.generic_bucket_providers.some((name) => String(name).toLowerCase() === provider))
     || provider === 'kimi' || provider.startsWith('kimi-');
 }
 
@@ -625,11 +635,14 @@ export function capacityRoutabilityRejection(capacity) {
  *   operator detail for a rejected entry; routing callers leave this unset
  * @param {boolean} [args.requireToolUse] when the caller sent a `tools` array,
  *   admit only models with affirmative tool-call evidence
+ * @param {object} [args.routing] config.routing. Models and providers disabled
+ *   for this bucket in `generic_participation` are rejected here, for every
+ *   class including XL, whose selection never reads the weights.
  * @returns {{members: Array<object>, rejected: Array<object>, ceiling: number}}
  */
 export function resolveBucket({
   bucket, catalog = [], sensitivityPolicy, isRoutable = () => true,
-  getRoutabilityRejection, requireToolUse = false,
+  getRoutabilityRejection, requireToolUse = false, routing,
 }) {
   const { ceiling } = resolveZoneCeiling(bucket.sensitivity, sensitivityPolicy);
   const members = [];
@@ -640,8 +653,13 @@ export function resolveBucket({
       rejected.push({ id: entry.id, reason: `provider ${entry?.provider || 'unknown'} does not match ${bucket.provider}` });
       continue;
     }
-    if (!publicLSubscriptionOwns(entry, bucket)) {
+    if (!publicLSubscriptionOwns(entry, bucket, routing)) {
       rejected.push({ id: entry.id, reason: 'sk-l-public admits only remote pools: Z.ai, Kimi or Codex subscriptions, or the OpenRouter/NIM free tiers' });
+      continue;
+    }
+    if (routing?.generic_participation && isGenericBucket(bucket)
+      && !genericParticipationDecision(entry, bucket, routing.generic_participation).eligible) {
+      rejected.push({ id: entry.id, reason: 'disabled by generic_participation' });
       continue;
     }
     const routabilityRejection = getRoutabilityRejection?.(entry);

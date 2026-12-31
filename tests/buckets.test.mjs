@@ -11,6 +11,7 @@
  */
 
 import { test, describe } from 'node:test';
+import { normalizeGenericParticipation } from '../src/policy/generic-participation.mjs';
 import assert from 'node:assert/strict';
 
 import {
@@ -551,5 +552,31 @@ describe('C9: measurement can only LOWER a class, never raise it', () => {
     });
     assert.equal(members.length, 0, 'declared XL must not carry a model that failed the measurement');
     assert.match(rejected[0].reason, /measured-ceiling/);
+  });
+});
+
+describe('operator-curated generic pools (routing passed to resolveBucket)', () => {
+  const catalog = [
+    { id: 'claude-opus-5-6', provider: 'anthropic', capabilities: { trust_zone: 1, size_class: 'XL' } },
+    { id: 'claude-fable-5-2', provider: 'anthropic', capabilities: { trust_zone: 1, size_class: 'XL' } },
+    { id: 'gpt-6.3-astra', provider: 'codex', capabilities: { trust_zone: 2, size_class: 'XL' } },
+  ];
+  const ids = (id, routing) => resolveBucket({ bucket: parseBucketId(id), catalog, routing }).members.map((m) => m.id);
+
+  test('Claude joins sk-l only where generic_bucket_providers names it', () => {
+    assert.deepEqual(ids('sk-l'), ['gpt-6.3-astra']);
+    assert.deepEqual(ids('sk-l', { generic_bucket_providers: [] }), ['gpt-6.3-astra']);
+    assert.deepEqual(ids('sk-l-public', { generic_bucket_providers: ['codex'] }), ['gpt-6.3-astra']);
+    assert.deepEqual(ids('sk-l', { generic_bucket_providers: ['anthropic', 'codex'] }), catalog.map((e) => e.id));
+  });
+
+  test('a model or provider disabled for a bucket is out of it at every size, XL included', () => {
+    const routing = { generic_participation: normalizeGenericParticipation({ buckets: {
+      'sk-xl': { models: { 'claude-fable-5-2': { enabled: false } } },
+      'sk-xl-internal': { providers: { anthropic: { enabled: false } } },
+    } }) };
+    assert.deepEqual(ids('sk-xl', routing), ['claude-opus-5-6', 'gpt-6.3-astra']);
+    assert.deepEqual(ids('sk-xl-internal', routing), []);
+    assert.deepEqual(ids('sk-xl-internal'), ['claude-opus-5-6', 'claude-fable-5-2']);
   });
 });

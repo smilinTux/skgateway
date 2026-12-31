@@ -70,7 +70,7 @@ export function genericBucketQualification(data, cfg = {}, {
   const out = new Map();
   for (const bucket of allBuckets()) {
     if (bucket.provider || !GENERIC_BUCKET_IDS.includes(bucket.bucket)) continue;
-    const { members } = resolveBucket({ bucket, catalog, sensitivityPolicy });
+    const { members } = resolveBucket({ bucket, catalog, sensitivityPolicy, routing: cfg?.routing });
     const rows = members.map((m) => concrete.get(m.id)).filter((row) => row && rowQualifies(row));
     out.set(bucket.bucket, { bucket, rows });
   }
