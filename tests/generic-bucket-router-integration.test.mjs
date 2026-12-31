@@ -321,6 +321,29 @@ describe('generic bucket policy wired into routeAndSend', () => {
     assert.equal(focused.bucketMember, 'zai-model');
   });
 
+  test('every admitted sk-l member really serves in its turn, DeepSeek and opted-in Claude included', async () => {
+    const card = { tier: 'paid-cloud', size_class: 'L' };
+    writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: [
+      { id: 'deepseek-big', provider: 'deepseek', free: false, card },
+      { id: 'claude-big', provider: 'anthropic', free: false, card },
+    ] }), 'utf8');
+    applyConfig({ generic_bucket_providers: ['deepseek', 'anthropic'] });
+    const router = createRouter({
+      backends: {
+        deepseek: { url: deepseek.base, auth_type: 'none', models: ['deepseek-big'], priority: 1 },
+        anthropic: { url: zai.base, auth_type: 'none', models: ['claude-big'], priority: 1 },
+      },
+    });
+    const served = [];
+    for (let counter = 0; counter < 4; counter++) {
+      const r = await routeAndSend(router, { model: 'sk-l', agentId: `l-${counter}` },
+        '/chat/completions', 'POST', HEADERS, bodyFor('sk-l'), false);
+      assert.equal(r.status, 200);
+      served.push(r.bucketMember);
+    }
+    assert.deepEqual([...served].sort(), ['claude-big', 'claude-big', 'deepseek-big', 'deepseek-big']);
+  });
+
   test('a generic bucket fenced to nothing fails closed with 503', async () => {
     writeFileSync(CATALOG_CACHE_PATH, JSON.stringify({ models: CATALOG }), 'utf8');
     applyConfig({ generic_bucket_providers: ['openrouter'] });
