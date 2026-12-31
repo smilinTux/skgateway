@@ -3314,6 +3314,7 @@ async function resolveBucketCandidates(router, addr, request, body, emitSiem = a
     bucket: addr,
     catalog,
     sensitivityPolicy: policy,
+    routing: getConfig().routing,
     requireToolUse: wantsTools,
     isRoutable: (e) => {
       if (excluded.has(e.id)) return false;
@@ -3513,7 +3514,7 @@ async function resolveBucketCandidates(router, addr, request, body, emitSiem = a
   const skipped = [];
   const candidateAllowed = (result) => publicLSubscriptionOwns({
     provider: result?.backend?.discovery || inferProviderFromBackend(result?.backendId),
-  }, addr);
+  }, addr, getConfig().routing);
   for (const member of orderedMembers) {
     const memberClaimers = typeof router.getBackends === "function"
       ? router.getBackends().filter(

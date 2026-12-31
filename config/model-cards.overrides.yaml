@@ -124,6 +124,42 @@ overrides:
   # only floor S, and would be silently ineligible for sk-l-internal and every
   # other bucket above S. Present in the catalog and unusable is worse than
   # absent, because it looks like it works.
+  claude-fable-5-2:
+    display_name: "Claude Fable 5.2"
+    org: Anthropic
+    summary: "Top Claude tier, above Opus in price and for the hardest long-running work."
+    good_at: [deep reasoning, long-horizon agentic work, tool use, vision]
+    context_length: 500000
+    max_output_tokens: 64000
+    supported_parameters: [tools, tool_choice, structured_outputs, reasoning]
+    modality: "text+image->text"
+    tier: paid-cloud
+    speed: "slow on hard tasks; premium quality"
+    license: proprietary
+    size_class: XL
+    latency_class: interactive
+    reasoning: true
+    structured_outputs: true
+    notes: "Limits copied from claude-opus-5-6. Text and a tool call verified through the chiap01 claude-code-api wrapper 2026-12-31. List price is twice Opus 5.6."
+
+  claude-haiku-5-5:
+    display_name: "Claude Haiku 5.5"
+    org: Anthropic
+    summary: "Current small tier for quick, high-volume work."
+    good_at: [summarisation, extraction, classification, tool use]
+    context_length: 500000
+    max_output_tokens: 64000
+    supported_parameters: [tools, tool_choice, structured_outputs, reasoning]
+    modality: "text+image->text"
+    tier: paid-cloud
+    speed: "fast"
+    license: proprietary
+    size_class: S
+    latency_class: interactive
+    reasoning: true
+    structured_outputs: true
+    notes: "Limits copied from claude-sonnet-5-6. Text and a tool call verified through the chiap01 claude-code-api wrapper 2026-12-31. S so sk-m work never lands on it."
+
   claude-opus-5-6:
     display_name: "Claude Opus 5.6"
     org: Anthropic
@@ -325,6 +361,77 @@ overrides:
   # or secret. That is the honest boundary for a consumer subscription and it
   # matches the fleet rule that protected matter content never leaves the local
   # stack through this route.
+  # Current GPT-6 line, one id per size (2026-12-31). The class follows OpenAI's own
+  # descriptions in the Codex /models list: Astra most capable, Sol the everyday coding
+  # model, Terra the efficient one, Luna for easier tasks.
+  gpt-6.3-astra:
+    display_name: "GPT-6.3 Astra"
+    org: OpenAI
+    summary: "Most capable model on the Codex subscription."
+    good_at: [agentic coding, tool use, reasoning]
+    context_length: 272000
+    supported_parameters: [tools, tool_choice, reasoning]
+    modality: "text+image->text"
+    tier: paid-cloud
+    speed: "medium"
+    license: proprietary
+    size_class: XL
+    latency_class: interactive
+    reasoning: true
+    structured_outputs: false
+    notes: "Text and a tool call verified on chiap01 2026-12-31. Same wire contract as gpt-5.6-sol. Context is what the Codex /models list reports."
+
+  gpt-6.2-sol:
+    display_name: "GPT-6.2 Sol"
+    org: OpenAI
+    summary: "Go-to model for coding and everyday work on the Codex subscription."
+    good_at: [agentic coding, tool use, reasoning]
+    context_length: 500000
+    supported_parameters: [tools, tool_choice, reasoning]
+    modality: "text+image->text"
+    tier: paid-cloud
+    speed: "fast"
+    license: proprietary
+    size_class: L
+    latency_class: interactive
+    reasoning: true
+    structured_outputs: false
+    notes: "Text and a tool call verified on chiap01 2026-12-31. Same wire contract as gpt-5.6-sol. Context is what the Codex /models list reports."
+
+  gpt-6.1-terra:
+    display_name: "GPT-6.1 Terra"
+    org: OpenAI
+    summary: "Efficient model, strong at visual understanding and computer use."
+    good_at: [coding, vision, tool use]
+    context_length: 500000
+    supported_parameters: [tools, tool_choice, reasoning]
+    modality: "text+image->text"
+    tier: paid-cloud
+    speed: "fast"
+    license: proprietary
+    size_class: M
+    latency_class: interactive
+    reasoning: true
+    structured_outputs: false
+    notes: "Text and a tool call verified on chiap01 2026-12-31. Same wire contract as gpt-5.6-sol. Context is what the Codex /models list reports."
+
+  gpt-6-luna:
+    display_name: "GPT-6 Luna"
+    org: OpenAI
+    summary: "Fast and affordable model for easier tasks."
+    good_at: [summarisation, extraction, tool use]
+    context_length: 272000
+    supported_parameters: [tools, tool_choice, reasoning]
+    modality: "text+image->text"
+    tier: paid-cloud
+    speed: "fast"
+    license: proprietary
+    size_class: S
+    latency_class: interactive
+    reasoning: true
+    structured_outputs: false
+    notes: "Text and a tool call verified on chiap01 2026-12-31. Same wire contract as gpt-5.6-sol. Context is what the Codex /models list reports."
+
   gpt-5.6-sol:
     display_name: "GPT-5.6 Sol"
     org: OpenAI

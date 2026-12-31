@@ -2328,6 +2328,7 @@ export const server = http.createServer(async (req, res) => {
             bucket: b,
             catalog,
             sensitivityPolicy: policy,
+            routing: cfg?.routing,
             getRoutabilityRejection: (e) => {
               if (bucketExcluded.has(e.id)) return { reason: "bucket_excluded_models" };
               if (fence && !fence(e)) return { reason: "generic bucket fence" };
