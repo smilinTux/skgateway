@@ -13,7 +13,7 @@ import http from "node:http";
 import { loadConfig, getConfig } from "./config.mjs";
 import { createProxyServer, handleRequest, buildConfig, trimSystemMessages, trimConversationHistory } from "./proxy/core.mjs";
 import { ingressRequestLimit, limitsForModel, requestLimitResponse } from "./proxy/request-limits.mjs";
-import { createRouter, routeAndSend, startKimiAuthKeepalive, warnUnmatchedNoFailover } from "./proxy/router.mjs";
+import { createRouter, routeAndSend, startKimiAuthKeepalive, startQwen4ClaimRecovery, warnUnmatchedNoFailover } from "./proxy/router.mjs";
 import { normalizeSystemMessageOrder, sanitizeResponse, sanitizeSSEBody } from "./proxy/sanitizer.mjs";
 import { applyCapacityView, availabilityState, buildModelCatalog, reconcileModeFromConfig, tagLocalModels, mergeDiscoveredCatalog, isModelAvailable, isCatalogDisabledBackend, excludedModelIds, withoutExcludedModels } from "./proxy/advertise.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -1012,6 +1012,7 @@ const recoveryProbeTargets = () => Object.entries(config.backends || {})
 // and its token went stale until a restart. This polls it independently of
 // traffic; see startKimiAuthKeepalive in proxy/router.mjs for the full story.
 startKimiAuthKeepalive({ getBackends: router.getBackends });
+startQwen4ClaimRecovery({ router, siem: siemHook });
 
 startCapacityProbeScheduler({
   targets: recoveryProbeTargets,

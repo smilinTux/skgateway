@@ -1977,6 +1977,64 @@ export function startKimiAuthKeepalive({
   return { tick, timer };
 }
 
+/**
+ * Whether the recovery probe may contact this url. Accepts a bare host name
+ * (`chiap01`, a MagicDNS or hosts entry) besides isLocalUrl(). Kept out of
+ * isLocalUrl() because that also decides trust zones and cloud failover.
+ */
+function isLocalProbeUrl(url) {
+  return isLocalUrl(url) || (URL.canParse(url) && /^[a-z0-9-]+$/i.test(new URL(url).hostname));
+}
+
+/**
+ * Recheck due Qwen4 claims on configured, credential-free local backends.
+ * The claim lease is shared with normal routing, and only routeAndSend can
+ * readmit the exact claim after validating the upstream response.
+ */
+export function startQwen4ClaimRecovery({ router, siem = null, setIntervalFn = setInterval }) {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      for (const backend of router.getBackends().values()) {
+        if (backend.auth_type !== "none" || !isLocalProbeUrl(backend.url)) continue;
+        for (const [model, claim] of Object.entries(backend.getHealth().modelClaims)) {
+          if (!/^qwen4(?:-[a-z0-9][a-z0-9._-]*)?$/i.test(model) || !backend.models.includes(model) ||
+              Date.now() < claim.retryAt || !backend.isAvailable() ||
+              !backend.tryAcquireModelClaimProbe(model)) continue;
+          const payload = {
+            model, messages: [{ role: "user", content: "Reply with OK." }],
+            // Qwen4 thinks before it answers. At 24 tokens it often ran out
+            // first, and the empty reply renewed the quarantine.
+            max_tokens: 512, stream: false,
+          };
+          try {
+            await routeAndSend(router, {
+              ...payload, agentId: "skgateway-qwen4-recovery",
+              context: "public", capacityProbeOwner: Symbol(backend.id),
+            }, "/v1/chat/completions", "POST", {
+              "content-type": "application/json",
+              "x-sk-context": "public",
+              "x-sk-probe": "synthetic",
+            }, Buffer.from(JSON.stringify(payload)), true, siem,
+            AbortSignal.timeout(PROBE_TIMEOUT_MS), backend.id);
+          } catch {
+            console.warn(`[router] backend=${backend.id} Qwen4 recovery probe interrupted`);
+          } finally {
+            backend.releaseModelClaimProbe(model);
+          }
+        }
+      }
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setIntervalFn(tick, 5_000);
+  timer?.unref?.();
+  return { tick, timer };
+}
+
 // ---------------------------------------------------------------------------
 // Router factory
 // ---------------------------------------------------------------------------
