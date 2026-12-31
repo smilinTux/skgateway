@@ -70,8 +70,24 @@ test("Qwen4 readmission probes the exact local claim after each cooldown", async
 
   assert.equal(routed.mock.callCount(), 2);
   assert.equal(requests.length, 2);
-  assert.ok(requests.every((request) => request.model === MODEL && request.max_tokens === 24));
+  assert.ok(requests.every((request) => request.model === MODEL && request.max_tokens === 512));
   assert.equal(local.getModelClaimHealth(MODEL).quarantined, false);
   assert.equal(remote.getModelClaimHealth(MODEL).quarantined, true);
   assert.equal(local.getModelClaimHealth("qwen4-*").quarantined, true);
+});
+
+test("Qwen4 readmission covers IP and bare host backends, never a public host", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100_000 });
+  const backend = (url) => ({ url, auth_type: "none", models: [MODEL] });
+  const router = gateway.createRouter({ backends: {
+    tailnet: backend("http://100.64.0.8:11439/v1"),
+    bare: backend("http://qwen4-host:11439/v1"),
+    remote: backend("https://example.invalid/v1"),
+  } });
+  for (const id of ["tailnet", "bare", "remote"]) quarantine(router.getBackend(id));
+  const probed = [];
+  t.mock.method(router, "routeExactBackend", (_request, id) => { probed.push(id); return []; });
+  t.mock.timers.tick(COOLDOWN);
+  await gateway.startQwen4ClaimRecovery({ router, setIntervalFn: () => null }).tick();
+  assert.deepEqual(probed, ["tailnet", "bare"]);
 });

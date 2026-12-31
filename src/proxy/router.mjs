@@ -1978,6 +1978,15 @@ export function startKimiAuthKeepalive({
 }
 
 /**
+ * Whether the recovery probe may contact this url. Accepts a bare host name
+ * (`chiap01`, a MagicDNS or hosts entry) besides isLocalUrl(). Kept out of
+ * isLocalUrl() because that also decides trust zones and cloud failover.
+ */
+function isLocalProbeUrl(url) {
+  return isLocalUrl(url) || (URL.canParse(url) && /^[a-z0-9-]+$/i.test(new URL(url).hostname));
+}
+
+/**
  * Recheck due Qwen4 claims on configured, credential-free local backends.
  * The claim lease is shared with normal routing, and only routeAndSend can
  * readmit the exact claim after validating the upstream response.
@@ -1989,14 +1998,16 @@ export function startQwen4ClaimRecovery({ router, siem = null, setIntervalFn = s
     running = true;
     try {
       for (const backend of router.getBackends().values()) {
-        if (backend.auth_type !== "none" || !isLocalUrl(backend.url)) continue;
+        if (backend.auth_type !== "none" || !isLocalProbeUrl(backend.url)) continue;
         for (const [model, claim] of Object.entries(backend.getHealth().modelClaims)) {
           if (!/^qwen4(?:-[a-z0-9][a-z0-9._-]*)?$/i.test(model) || !backend.models.includes(model) ||
               Date.now() < claim.retryAt || !backend.isAvailable() ||
               !backend.tryAcquireModelClaimProbe(model)) continue;
           const payload = {
             model, messages: [{ role: "user", content: "Reply with OK." }],
-            max_tokens: 24, stream: false,
+            // Qwen4 thinks before it answers. At 24 tokens it often ran out
+            // first, and the empty reply renewed the quarantine.
+            max_tokens: 512, stream: false,
           };
           try {
             await routeAndSend(router, {
