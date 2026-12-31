@@ -4,3 +4,5 @@
   not name the `deepseek` backend and removed it from the candidate chain, so its turn went to the next
   model, or to a 503 when it was the only member. DeepSeek requests are also attributed to a provider and
   the `cloud` rail in metrics now.
+- Requests served through a pool now record a cost. They were priced by the pool name, which has no price, so
+  the metrics showed no spend for them.

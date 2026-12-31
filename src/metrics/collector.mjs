@@ -1017,7 +1017,10 @@ export function createMetricsCollector(config) {
     const reportedCost = Number.isFinite(actualCostUsd) && actualCostUsd >= 0
       ? actualCostUsd
       : null;
-    const pricing = getPricing(model ?? '');
+    // Price the model that answered. A pool request asks for `sk-l`, which has no
+    // price, so pricing the requested name recorded no cost for any pool call.
+    const servedPricing = modelServed ? getPricing(modelServed) : null;
+    const pricing = servedPricing && !servedPricing.unpriced ? servedPricing : getPricing(model ?? '');
     const canEstimateCost = cfg.cost_tracking && !pricing.unpriced &&
       tokens.input_tokens !== null && tokens.output_tokens !== null;
     let costTruth = 'unknown';
